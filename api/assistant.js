@@ -1,0 +1,3 @@
+import db from './db-client.js';
+import {account,route,rows,text,method} from '../server/helpers.js';
+export default route(async(req,res)=>{if(req.method!=='GET')return method();const me=await account(db,req);const skill=text(req.query?.skill,80);const q=db.from('ss_resources').select('*').order('position').limit(100);const library=await rows(q);const yours=me?await rows(db.from('ss_skills').select('name,level').eq('person_id',me.id).eq('direction','learn')):[];const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');const options=[...new Set(library.map(r=>r.skill))];const goal=skill||yours.find(s=>options.some(o=>norm(o)===norm(s.name)))?.name||options[0]||'';return res.json({options,goal,resources:library.filter(r=>norm(r.skill)===norm(goal)),mode:'curated'});});
