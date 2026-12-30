@@ -42,7 +42,6 @@ function AppRoutes() {
       />
       <Route path="/login" element={session ? <Shell /> : <AuthPage initialMode="login" />} />
       <Route path="/register" element={session ? <Shell /> : <AuthPage initialMode="register" />} />
-      <Route path="/" element={session ? <Shell /> : <LandingPage />} />
       <Route path="/*" element={session ? <Shell /> : <LandingPage />} />
     </Routes>
   );

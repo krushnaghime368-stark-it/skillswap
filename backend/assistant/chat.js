@@ -12,7 +12,7 @@ function boundedText(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-export async function answerAssistant(messagesInput, apiKey, model = 'llama-3.3-70b-versatile') {
+export async function answerAssistant(messagesInput, apiKey, model = 'openai/gpt-oss-20b') {
   if (!apiKey) reject(503, 'The website assistant is not configured yet.');
   if (!Array.isArray(messagesInput) || messagesInput.length === 0) reject(400, 'Write a question first.');
 
@@ -42,6 +42,8 @@ export async function answerAssistant(messagesInput, apiKey, model = 'llama-3.3-
 
   if (!response.ok) {
     if (response.status === 429) reject(503, 'The assistant is busy right now. Please try again shortly.');
+    if (response.status === 401 || response.status === 403) reject(502, 'Groq rejected the API key. Check GROQ_API_KEY in your server environment.');
+    if (response.status === 400) reject(502, 'Groq rejected the model or request. Check the GROQ_MODEL setting.');
     reject(502, 'The assistant could not answer right now. Please try again.');
   }
 
