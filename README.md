@@ -1,0 +1,24 @@
+﻿# SkillSwap
+
+## Project layout
+
+- `frontend/` contains the React, TypeScript, and Vite application.
+- `backend/` contains the JavaScript API handlers, shared server helpers, and Supabase migrations.
+- `api/` contains small Vercel entry points that forward requests to `backend/api/`. Vercel discovers serverless functions from this root-level directory.
+
+## Commands
+
+Run these from the repository root:
+
+- `npm run dev` starts the frontend.
+- `npm run build` type-checks and builds the frontend.
+- `npm run lint` lints the source folders.
+- `npm run preview` previews the production frontend build.
+
+The frontend reads its public Supabase settings from `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (or `VITE_SUPABASE_PUBLISHABLE_KEY`). Backend-only secrets belong in server environment variables and must not use a `VITE_` prefix.
+
+Apply `backend/supabase/migrations/004_learning_resources.sql`, `005_exchange_learning_materials.sql`, and `006_session_booking_start_now.sql` after the existing migrations. Migration 005 reuses the existing private `learning-materials` bucket, caps files at 25 MB, and scopes table and Storage access to participants of accepted exchanges. It does not create a learning materials bucket. Migration 004 continues to provide the existing private message attachment setup. If the earlier session-based learning resource table already contains uploads, migration 005 stops safely; re-upload those files through the exchange materials page before applying it. Migration 006 adds the instant-session kind, active-session uniqueness, and accepted-exchange session RLS.
+
+### Demo accounts and sample workspace data
+
+To create 12 confirmed demo Auth accounts and seed their profiles, skills, exchanges, accepted-exchange conversations, and sample sessions, create a local `.env.seed.local` file with `SUPABASE_SERVICE_ROLE_KEY=<server-only key>`. The script uses `VITE_SUPABASE_URL` from `.env`; optionally set `SUPABASE_URL` in `.env.seed.local` to override it. Then run `npm run seed:demo`. It prints each email, generated password, and Auth user UUID, and stores a private local copy in `.demo-accounts.local.json`. Both files are gitignored. Never put the service-role key in frontend code or commit it.
