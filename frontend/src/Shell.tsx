@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -38,12 +38,12 @@ import { exchangeService } from './services/exchangeService';
 import { notificationService } from './services/notificationService';
 import { sessionService } from './services/sessionService';
 import { skillsService } from './services/skillsService';
+import { ChatbotWidget } from './ChatbotWidget';
 import { Avatar, Brand, Empty, ErrorState, Modal, Pill, WorkspaceSkeleton } from './ui';
 import Dashboard, { ActivityList } from './Dashboard';
 import {
   Achievements,
   Admin,
-  Assistant,
   Community,
   Exchanges,
   Explore,
@@ -220,7 +220,6 @@ export function Shell() {
     allLinks.find(([, p]) => p === location.pathname)?.[0] ||
     (
       {
-        '/assistant': 'Learning Assistant',
         '/admin': 'Admin Dashboard',
         '/onboarding': 'Onboarding',
         '/learning-room': 'Learning Room',
@@ -324,16 +323,6 @@ export function Shell() {
         </nav>
 
         <div className="sidebar-bottom">
-          <NavLink to="/assistant" className="assistant-link" title="Learning Assistant">
-            <span className="assistant-icon">
-              <Sparkles size={17} />
-            </span>
-            <span>
-              <strong>Learning Assistant</strong>
-              <small>Build your next roadmap</small>
-            </span>
-            <ChevronRight size={15} />
-          </NavLink>
           <button className="sidebar-user" onClick={() => navigate('/profile')} title={profile?.full_name || 'SkillSwap'}>
             <Avatar person={profile} size={34} />
             <span>
@@ -506,7 +495,7 @@ export function Shell() {
                 <Route path="/profile" element={<ProfilePage data={data} refresh={refresh} notify={notify} />} />
                 <Route path="/onboarding" element={<ProfilePage data={data} refresh={refresh} notify={notify} onboard />} />
                 <Route path="/settings" element={<SettingsPage data={data} launch={launch} notify={notify} />} />
-                <Route path="/assistant" element={<Assistant data={data} />} />
+                <Route path="/assistant" element={<Navigate to="/" replace />} />
                 <Route path="/admin" element={<Admin data={data} />} />
                 <Route
                   path="*"
@@ -566,6 +555,8 @@ export function Shell() {
           ) : null}
         </Modal>
       )}
+
+      <ChatbotWidget />
 
       <AnimatePresence>
         {toast && (
