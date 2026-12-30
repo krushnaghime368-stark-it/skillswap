@@ -17,6 +17,8 @@ Run these from the repository root:
 
 The frontend reads its public Supabase settings from `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (or `VITE_SUPABASE_PUBLISHABLE_KEY`). Backend-only secrets belong in server environment variables and must not use a `VITE_` prefix.
 
+The Learning Assistant's website Q&A uses Groq. Set `GROQ_API_KEY` as a server environment variable in the Vercel project (and locally in `.env` when running the API with a serverless development tool). Optionally set `GROQ_MODEL`; it defaults to `llama-3.3-70b-versatile`. Never expose this key through a `VITE_` variable or commit it. See `.env.example` for the variable names.
+
 Apply `backend/supabase/migrations/004_learning_resources.sql`, `005_exchange_learning_materials.sql`, and `006_session_booking_start_now.sql` after the existing migrations. Migration 005 reuses the existing private `learning-materials` bucket, caps files at 25 MB, and scopes table and Storage access to participants of accepted exchanges. It does not create a learning materials bucket. Migration 004 continues to provide the existing private message attachment setup. If the earlier session-based learning resource table already contains uploads, migration 005 stops safely; re-upload those files through the exchange materials page before applying it. Migration 006 adds the instant-session kind, active-session uniqueness, and accepted-exchange session RLS.
 
 ### Demo accounts and sample workspace data

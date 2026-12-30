@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownLeft,
@@ -45,6 +45,7 @@ import { profileService } from './services/profileService';
 import { reviewService } from './services/reviewService';
 import { sessionService } from './services/sessionService';
 import { skillsService } from './services/skillsService';
+import { assistantService, type AssistantChatMessage } from './services/assistantService';
 import { ActionForm, type Launch, type Notify } from './Shell';
 import { Avatar, Empty, ErrorState, Heading, Loading, Modal, Pill } from './ui';
 import { SessionRow } from './Dashboard';
@@ -1844,6 +1845,41 @@ export function SettingsPage({
 export function Assistant({ data }: { data: WorkspaceData }) {
   const learningSkills = data.userSkills.filter((s) => s.user_id === data.viewer.id && s.direction === 'learn');
   const [goal, setGoal] = useState(learningSkills[0]?.name || 'Python');
+  const [chatMessages, setChatMessages] = useState<AssistantChatMessage[]>([
+    { role: 'assistant', content: 'Hi! Ask me a quick question about using SkillSwap.' },
+  ]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [chatMessages, chatBusy]);
+
+  async function sendQuestion(question = chatInput) {
+    const content = question.trim();
+    if (!content || chatBusy) return;
+
+    const nextMessages = [...chatMessages, { role: 'user' as const, content }];
+    setChatMessages(nextMessages);
+    setChatInput('');
+    setChatError('');
+    setChatBusy(true);
+    try {
+      const answer = await assistantService.ask(nextMessages);
+      setChatMessages((current) => [...current, { role: 'assistant', content: answer }]);
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'The assistant could not answer right now.');
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
+  function submitQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void sendQuestion();
+  }
 
   const curated = [
     {
@@ -1862,7 +1898,7 @@ export function Assistant({ data }: { data: WorkspaceData }) {
 
   return (
     <>
-      <Heading title="Learning Assistant" description="Turn a skill you want to learn into a practical study plan." />
+      <Heading title="Learning Assistant" description="Get a study roadmap or ask a quick question about using SkillSwap." />
       <div className="panel content-card assistant-intro">
         <span className="mini-icon lavender">
           <Sparkles size={22} />
@@ -1895,6 +1931,45 @@ export function Assistant({ data }: { data: WorkspaceData }) {
           </article>
         ))}
       </div>
+      <section className="panel content-card assistant-chat" aria-labelledby="assistant-chat-title">
+        <div className="assistant-chat-heading">
+          <span className="mini-icon lavender"><MessageCircle size={19} /></span>
+          <div>
+            <h2 id="assistant-chat-title">Ask about SkillSwap</h2>
+            <p>Quick help with profiles, exchanges, meetings, and resources.</p>
+          </div>
+        </div>
+        <div className="assistant-chat-log" role="log" aria-live="polite" aria-relevant="additions text">
+          {chatMessages.map((message, index) => (
+            <div className={`assistant-chat-message ${message.role}`} key={`${index}-${message.role}`}>
+              <span>{message.role === 'assistant' ? 'SkillSwap assistant' : 'You'}</span>
+              <p>{message.content}</p>
+            </div>
+          ))}
+          {chatBusy && <div className="assistant-chat-thinking" role="status">Thinking…</div>}
+          <div ref={chatEndRef} />
+        </div>
+        {chatMessages.length === 1 && (
+          <div className="assistant-chat-prompts" aria-label="Suggested questions">
+            {['How do I find a mentor?', 'When can I schedule a meeting?', 'Where are shared resources?'].map((prompt) => (
+              <button key={prompt} type="button" disabled={chatBusy} onClick={() => void sendQuestion(prompt)}>{prompt}</button>
+            ))}
+          </div>
+        )}
+        {chatError && <p className="assistant-chat-error" role="alert">{chatError}</p>}
+        <form className="assistant-chat-form" onSubmit={submitQuestion}>
+          <input
+            aria-label="Ask a SkillSwap question"
+            placeholder="Ask a short question…"
+            maxLength={800}
+            value={chatInput}
+            onChange={(event) => setChatInput(event.target.value)}
+          />
+          <button className="btn primary" type="submit" disabled={chatBusy || !chatInput.trim()} aria-label="Send question">
+            <Send size={16} /> <span>Ask</span>
+          </button>
+        </form>
+      </section>
     </>
   );
 }
