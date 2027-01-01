@@ -36,7 +36,7 @@ import { authService } from './services/authService';
 import { MeetingPage } from './pages/MeetingPage';
 import { exchangeService } from './services/exchangeService';
 import { notificationService } from './services/notificationService';
-import { sessionService } from './services/sessionService';
+import { getJitsiMeetingUrl, sessionService } from './services/sessionService';
 import { skillsService } from './services/skillsService';
 import { ChatbotWidget } from './ChatbotWidget';
 import { Avatar, Brand, Empty, ErrorState, Modal, Pill, WorkspaceSkeleton } from './ui';
@@ -603,7 +603,16 @@ export function ActionForm({
         try {
           await onSubmit(new FormData(e.currentTarget));
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Something went wrong.');
+          if (err instanceof Error) {
+            setError(err.message);
+          } else if (typeof err === 'string' && err.trim()) {
+            setError(err);
+          } else if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string' && err.message.trim()) {
+            setError(err.message);
+          } else {
+            console.error('Form submission failed with an unexpected error value:', err);
+            setError('The request failed unexpectedly. Check the browser console and try again.');
+          }
         } finally {
           setBusy(false);
         }
@@ -878,12 +887,22 @@ function WorkspaceForm({
         } else if (k === 'start-now') {
           const exchange = acceptedExchanges.find((item) => item.id === String(fd.get('exchange')));
           if (!exchange) throw new Error('Choose an accepted skill exchange first.');
-          const result = await sessionService.startNow(data.viewer.id, data.viewer.full_name, exchange);
-          await refresh();
-          notify(result.created ? 'Your live session is ready.' : 'Opening the active session for this exchange.');
-          close();
-          navigate(`/meeting/${result.session.id}`);
-          return;
+          const meetingTab = window.open('about:blank', '_blank');
+          try {
+            const result = await sessionService.startNow(data.viewer.id, data.viewer.full_name, exchange);
+            if (meetingTab && !meetingTab.closed) {
+              meetingTab.opener = null;
+              meetingTab.location.replace(getJitsiMeetingUrl(result.session.meeting_room_id));
+            }
+            await refresh();
+            notify(result.created ? 'Your live session is ready.' : 'Opening the active session for this exchange.');
+            close();
+            navigate(`/meeting/${result.session.id}`);
+            return;
+          } catch (cause) {
+            meetingTab?.close();
+            throw cause;
+          }
         } else {
           if (!dialog.person) throw new Error('Select a partner.');
           await exchangeService.sendRequest(data.viewer.id, data.viewer.full_name, {

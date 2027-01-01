@@ -22,6 +22,7 @@ import {
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Avatar, Empty, Pill } from './ui';
 import { completion, formatDate, hours, matches } from './model';
+import { getJitsiMeetingUrl } from './services/sessionService';
 import type { MatchResult, Notification, Session, WorkspaceData } from './types/database';
 
 function WeeklyChart({ data }: { data: WorkspaceData }) {
@@ -436,9 +437,9 @@ export function SessionRow({ session, data }: { session: Session; data: Workspac
         </span>
       </div>
       {joinAvailable ? (
-        <NavLink to={'/meeting/' + session.id} className="session-join" aria-label={'Join meeting: ' + session.title}>
+        <a href={getJitsiMeetingUrl(session.meeting_room_id)} target="_blank" rel="noopener noreferrer" className="session-join" aria-label={'Join meeting: ' + session.title}>
           <Video size={16} /> Join session
-        </NavLink>
+        </a>
       ) : session.status === 'scheduled' && !session.meeting_room_id ? <span className="session-join-locked">Meeting link unavailable</span> : <span className="session-join-locked">Join opens 10 min before</span>}
     </div>
   );

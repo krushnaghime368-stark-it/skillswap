@@ -43,7 +43,7 @@ import { learningResourceService } from './services/learningResourceService';
 import { notificationService } from './services/notificationService';
 import { profileService } from './services/profileService';
 import { reviewService } from './services/reviewService';
-import { sessionService } from './services/sessionService';
+import { getJitsiMeetingUrl, sessionService } from './services/sessionService';
 import { skillsService } from './services/skillsService';
 import { ActionForm, type Launch, type Notify } from './Shell';
 import { Avatar, Empty, ErrorState, Heading, Loading, Modal, Pill } from './ui';
@@ -1144,7 +1144,7 @@ function SessionDetail({
 
       {session.meeting_room_id && (
         <div className="button-row">
-          <Link className="btn primary" to={'/meeting/' + session.id}><Video size={16} /> Open meeting</Link>
+          <a className="btn primary" href={getJitsiMeetingUrl(session.meeting_room_id)} target="_blank" rel="noopener noreferrer"><Video size={16} /> Open meeting</a>
         </div>
       )}
 
@@ -1392,7 +1392,7 @@ export function LearningRoomPage({ data, refresh, notify, launch }: { data: Work
     <Heading title="Learning Room" description="Your session space for learning, notes, resources, and partner discussions." action={<Add onClick={() => launch('session')}>Schedule session</Add>} />
     {!selected ? <Empty title="Your learning room is ready" detail="Schedule a session with a learning partner to start sharing notes and materials." action={<button className="btn primary" onClick={() => launch('session')}>Schedule a session</button>} /> : <div className="learning-room-layout">
       <div className="learning-room-main">
-        <section className="panel learning-player-panel">{recording ? <PrivateVideoPlayer resource={recording} /> : <div className="learning-player-empty"><span className="learning-player-icon"><Video size={22} /></span><strong>No recording shared for this session</strong><small>A participant can upload a recording in Resources.</small>{selected.meeting_room_id && <Link className="btn secondary" to={`/meeting/${selected.id}`}><Video size={14} /> Open live meeting</Link>}</div>}</section>
+        <section className="panel learning-player-panel">{recording ? <PrivateVideoPlayer resource={recording} /> : <div className="learning-player-empty"><span className="learning-player-icon"><Video size={22} /></span><strong>No recording shared for this session</strong><small>A participant can upload a recording in Resources.</small>{selected.meeting_room_id && <a className="btn secondary" href={getJitsiMeetingUrl(selected.meeting_room_id)} target="_blank" rel="noopener noreferrer"><Video size={14} /> Open live meeting</a>}</div>}</section>
         <div className="learning-session-heading"><div><span className="eyebrow">{selected.skill_name || 'Learning session'}</span><h2>{selected.title}</h2><p>{formatDate(selected.starts_at, { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · {selected.duration_minutes} minutes</p></div><Pill tone={selected.status === 'completed' ? 'mint' : 'neutral'}>{selected.status.replace('_', ' ')}</Pill></div>
         <Tabs values={['Overview', 'Resources', 'Discussions']} value={tab} set={setTab} />
         {tab === 'Overview' && <section className="panel content-card learning-overview-panel"><div className="learning-progress-header"><h3>Session progress</h3><span>{progress}%</span></div><div className="learning-progress-track"><i style={{ width: `${progress}%` }} /></div><div className="learning-focus-grid"><div><h3>Session focus</h3><p>{selected.skill_name || selected.title}</p><small>Work through this topic with your learning partner.</small></div><div className="learning-instructor"><Avatar person={partner} size={38} /><span><small>Session partner</small><strong>{partner?.full_name ?? 'SkillSwap member'}</strong></span><Link className="text-btn" to={`/messages?partner=${encodeURIComponent(partnerId)}`}>Message</Link></div></div><SessionDetail key={selected.id} session={selected} data={data} refresh={refresh} notify={notify} /></section>}

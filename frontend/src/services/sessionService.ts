@@ -33,6 +33,12 @@ function validateMeetUrl(raw?: string): string {
   throw new Error('Enter a valid meeting URL (https://...).');
 }
 
+export function getJitsiMeetingUrl(roomName: string): string {
+  const room = roomName.trim();
+  if (!room) throw new Error('The meeting room is not available yet.');
+  return `https://meet.jit.si/${encodeURIComponent(room)}#config.prejoinPageEnabled=false&config.startWithAudioMuted=true&config.disableDeepLinking=true`;
+}
+
 export const sessionService = {
   async getSessionForParticipant(sessionId: string): Promise<Session> {
     const { data, error } = await supabase.from('sessions').select('*').eq('id', sessionId).single();
