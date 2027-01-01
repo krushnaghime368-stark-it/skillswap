@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { apiUrl } from './api';
 
 export type AssistantChatMessage = {
   role: 'user' | 'assistant';
@@ -11,7 +12,7 @@ export const assistantService = {
     if (error) throw error;
     if (!data.session) throw new Error('Sign in again to use the assistant.');
 
-    const response = await fetch('/api/assistant', {
+    const response = await fetch(apiUrl('/api/assistant'), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${data.session.access_token}`,

@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { apiUrl } from './api';
 
 function ensureConfigured() {
   if (!isSupabaseConfigured) {
@@ -19,7 +20,7 @@ function formatAuthError(error: unknown): Error {
 export const authService = {
   async signUp(email: string, password: string, fullName: string, recoveryQuestion: string, recoveryAnswer: string) {
     ensureConfigured();
-    const response = await fetch('/api/signup', {
+    const response = await fetch(apiUrl('/api/signup'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -48,7 +49,7 @@ export const authService = {
 
   async resetPasswordWithQuestion(email: string, question: string, answer: string, password: string) {
     ensureConfigured();
-    const response = await fetch('/api/recovery', {
+    const response = await fetch(apiUrl('/api/recovery'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.trim(), question, answer: answer.trim(), password }),
