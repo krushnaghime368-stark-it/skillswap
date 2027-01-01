@@ -1,6 +1,22 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { apiUrl } from './api';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function readResponseBody(response: Response): Promise<Record<string, unknown>> {
+  const body = await response.text();
+  if (!body.trim()) return {};
+
+  try {
+    const parsed: unknown = JSON.parse(body);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function ensureConfigured() {
   if (!isSupabaseConfigured) {
     throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your .env file.');
@@ -32,14 +48,19 @@ export const authService = {
         emailRedirectTo: `${window.location.origin}/`,
       }),
     });
-    const result = await response.json().catch(() => ({}));
+    const result = await readResponseBody(response);
     if (!response.ok) {
       throw formatAuthError(new Error(typeof result.error === 'string' ? result.error : 'Unable to create your account.'));
     }
-    if (result.session?.access_token && result.session.refresh_token) {
+    const session = result.session;
+    if (
+      isRecord(session)
+      && typeof session.access_token === 'string'
+      && typeof session.refresh_token === 'string'
+    ) {
       const { data, error } = await supabase.auth.setSession({
-        access_token: result.session.access_token,
-        refresh_token: result.session.refresh_token,
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
       });
       if (error) throw formatAuthError(error);
       return { ...result, session: data.session };
@@ -54,7 +75,7 @@ export const authService = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.trim(), question, answer: answer.trim(), password }),
     });
-    const result = await response.json().catch(() => ({}));
+    const result = await readResponseBody(response);
     if (!response.ok) {
       throw new Error(typeof result.error === 'string' ? result.error : 'Unable to verify recovery details.');
     }

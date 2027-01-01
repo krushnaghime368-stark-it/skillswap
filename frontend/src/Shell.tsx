@@ -36,7 +36,7 @@ import { authService } from './services/authService';
 import { MeetingPage } from './pages/MeetingPage';
 import { exchangeService } from './services/exchangeService';
 import { notificationService } from './services/notificationService';
-import { getJitsiMeetingUrl, sessionService } from './services/sessionService';
+import { sessionService } from './services/sessionService';
 import { skillsService } from './services/skillsService';
 import { ChatbotWidget } from './ChatbotWidget';
 import { Avatar, Brand, Empty, ErrorState, Modal, Pill, WorkspaceSkeleton } from './ui';
@@ -887,22 +887,12 @@ function WorkspaceForm({
         } else if (k === 'start-now') {
           const exchange = acceptedExchanges.find((item) => item.id === String(fd.get('exchange')));
           if (!exchange) throw new Error('Choose an accepted skill exchange first.');
-          const meetingTab = window.open('about:blank', '_blank');
-          try {
-            const result = await sessionService.startNow(data.viewer.id, data.viewer.full_name, exchange);
-            if (meetingTab && !meetingTab.closed) {
-              meetingTab.opener = null;
-              meetingTab.location.replace(getJitsiMeetingUrl(result.session.meeting_room_id));
-            }
-            await refresh();
-            notify(result.created ? 'Your live session is ready.' : 'Opening the active session for this exchange.');
-            close();
-            navigate(`/meeting/${result.session.id}`);
-            return;
-          } catch (cause) {
-            meetingTab?.close();
-            throw cause;
-          }
+          const result = await sessionService.startNow(data.viewer.id, data.viewer.full_name, exchange);
+          await refresh();
+          notify(result.created ? 'Your live session is ready.' : 'Opening the active session for this exchange.');
+          close();
+          navigate(`/meeting/${result.session.id}`);
+          return;
         } else {
           if (!dialog.person) throw new Error('Select a partner.');
           await exchangeService.sendRequest(data.viewer.id, data.viewer.full_name, {

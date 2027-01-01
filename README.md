@@ -31,7 +31,10 @@ Vercel when it is a subdirectory of the connected repository.
   `GROQ_MODEL` is optional; `PORT` is assigned by Render.
 - In Vercel, set `VITE_API_URL` to the Render service origin without a
   trailing slash, plus `VITE_SUPABASE_URL` and either
-  `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY`.
+  `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY`. Set
+  `VITE_JAAS_APP_ID` to the App ID from your JaaS account to enable embedded
+  video meetings. The App ID is public; never put a JaaS private key in a
+  `VITE_` variable.
 - Never set service-role or Groq secrets as Vercel `VITE_` variables. The
   frontend build only exposes `VITE_` variables.
 

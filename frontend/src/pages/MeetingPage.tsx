@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { JaaSMeeting } from '@jitsi/react-sdk';
 import { ArrowLeft, CheckCircle2, Clock3, ShieldAlert, Video } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { getJitsiMeetingUrl, sessionService } from '../services/sessionService';
+import { sessionService } from '../services/sessionService';
 import type { Session, WorkspaceData } from '../types/database';
 import { Avatar } from '../ui';
 
@@ -18,6 +19,23 @@ export function MeetingPage({ data, notify, refresh }: { data: WorkspaceData; no
   const isParticipant = Boolean(session && (session.host_id === data.viewer.id || session.partner_id === data.viewer.id));
   const accessError = !sessionId || !isParticipant ? 'This meeting is unavailable or you are not a participant.' : error;
   const title = useMemo(() => session?.title ?? 'Session', [session?.title]);
+  const jaasAppId = import.meta.env.VITE_JAAS_APP_ID?.trim();
+  const jaasUserInfo = useMemo(() => ({
+    displayName: data.viewer.full_name.trim() || data.viewer.email,
+    email: data.viewer.email,
+  }), [data.viewer.email, data.viewer.full_name]);
+  const jaasConfig = useMemo(() => ({
+    prejoinPageEnabled: false,
+    startWithAudioMuted: true,
+  }), []);
+  const setJaasIframePermissions = useCallback((container: HTMLDivElement) => {
+    container.style.width = '100%';
+    container.style.height = '100%';
+    container.querySelector('iframe')?.setAttribute(
+      'allow',
+      'camera; microphone; fullscreen; display-capture; autoplay'
+    );
+  }, []);
 
   useEffect(() => {
     const firstCheck = window.setTimeout(() => setNow(Date.now()), 0);
@@ -28,8 +46,7 @@ export function MeetingPage({ data, notify, refresh }: { data: WorkspaceData; no
   useEffect(() => {
     let active = true;
     if (!sessionId || !session || !isParticipant) return () => { active = false; };
-    // RLS-backed read is the authorization check. The Jitsi public service does
-    // not receive or enforce Supabase credentials.
+    // Require an RLS-backed participant read before mounting the JaaS iframe.
     void sessionService.getSessionForParticipant(sessionId).then((result) => {
       if (active) setAccess(result);
     }).catch(() => {
@@ -61,17 +78,26 @@ export function MeetingPage({ data, notify, refresh }: { data: WorkspaceData; no
         <div className="meeting-person"><Avatar person={partner} size={34} /><span><small>Exchange partner</small><strong>{partner?.full_name ?? 'Participant'}</strong></span></div>
       </header>
 
-      <div className="meeting-notice"><ShieldAlert size={16} /><span>Public Jitsi rooms are not private. Anyone who obtains this room name may be able to join. SkillSwap verifies your session access before loading the room, but meet.jit.si does not enforce Supabase access controls.</span></div>
+      <div className="meeting-notice"><ShieldAlert size={16} /><span>SkillSwap verifies your session access before loading the live room. Keep the session link private and share it only with your exchange partner.</span></div>
 
       {canJoin && access.meeting_room_id ? (
-        <section className="meeting-wait panel">
-          <Video size={22} />
-          <strong>Your meeting is ready</strong>
-          <span>Join opens directly in a new tab.</span>
-          <a className="btn primary" href={getJitsiMeetingUrl(access.meeting_room_id)} target="_blank" rel="noopener noreferrer">
-            <Video size={16} /> Join meeting
-          </a>
-        </section>
+        jaasAppId ? (
+          <section className="jaas-meeting-frame" aria-label="Live video meeting">
+            <JaaSMeeting
+              appId={jaasAppId}
+              roomName={access.meeting_room_id}
+              userInfo={jaasUserInfo}
+              configOverwrite={jaasConfig}
+              getIFrameRef={setJaasIframePermissions}
+            />
+          </section>
+        ) : (
+          <section className="panel meeting-setup-error" role="status">
+            <Video size={22} />
+            <strong>Live video is not configured</strong>
+            <span>Set VITE_JAAS_APP_ID in the frontend environment, then rebuild and redeploy the app.</span>
+          </section>
+        )
       ) : <div className="meeting-wait panel"><Clock3 size={22} /><strong>Join opens 10 minutes before your session</strong><span>{new Date(session.starts_at).toLocaleString()}</span></div>}
 
       <footer className="meeting-footer">
