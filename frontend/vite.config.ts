@@ -70,10 +70,94 @@ function chatbotDevApi(env: Record<string, string>): Plugin {
   };
 }
 
+function authDevApi(env: Record<string, string>): Plugin {
+  return {
+    name: 'skillswap-auth-dev-api',
+    configureServer(server) {
+      server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next) => {
+        const pathname = req.url?.split('?')[0];
+        if (pathname !== '/api/signup' && pathname !== '/api/recovery') {
+          next();
+          return;
+        }
+
+        const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+        const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL || env.VITE_SUPABASE_URL;
+        const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY;
+        if (!serviceKey || !supabaseUrl || !anonKey) {
+          json(res, 503, { error: 'Supabase server credentials are not configured for authentication recovery.' });
+          return;
+        }
+
+        process.env.NEXT_PUBLIC_SUPABASE_URL = supabaseUrl;
+        process.env.SUPABASE_SERVICE_ROLE_KEY = serviceKey;
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anonKey;
+        process.env.VITE_SUPABASE_URL = supabaseUrl;
+        process.env.VITE_SUPABASE_ANON_KEY = anonKey;
+
+        let body: unknown = {};
+        if (req.method === 'POST') {
+          let raw = '';
+          for await (const chunk of req) {
+            raw += chunk.toString();
+            if (raw.length > 16_000) {
+              json(res, 413, { error: 'That authentication request is too large.' });
+              return;
+            }
+          }
+          try {
+            body = JSON.parse(raw);
+          } catch {
+            json(res, 400, { error: 'That authentication request is not valid JSON.' });
+            return;
+          }
+        }
+        (req as IncomingMessage & { body?: unknown }).body = body;
+
+        const adaptedResponse = {
+          setHeader: res.setHeader.bind(res),
+          status(status: number) {
+            res.statusCode = status;
+            return this;
+          },
+          json(payload: unknown) {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify(payload));
+            return this;
+          },
+          end() {
+            res.end();
+            return this;
+          },
+        };
+
+        try {
+          let handler: (request: IncomingMessage, response: typeof adaptedResponse) => Promise<unknown>;
+          if (pathname === '/api/signup') {
+            // @ts-expect-error The Vercel API handler is JavaScript and uses the adapted response above.
+            handler = (await import('../backend/api/signup.js')).default;
+          } else {
+            // @ts-expect-error The Vercel API handler is JavaScript and uses the adapted response above.
+            handler = (await import('../backend/api/recovery.js')).default;
+          }
+          await handler(req, adaptedResponse);
+        } catch (cause) {
+          const error: Error & { status?: number } = cause instanceof Error
+            ? cause as Error & { status?: number }
+            : new Error('Authentication request failed.');
+          const status = error.status || 500;
+          if (status === 500) console.error(error);
+          json(res, status, { error: status === 500 ? 'Could not complete the request. Please try again.' : error.message });
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig(async ({ mode }) => {
   const projectRoot = fileURLToPath(new URL('..', import.meta.url));
   const env = loadEnv(mode, projectRoot, '');
-  const plugins = [react(), tailwindcss(), chatbotDevApi(env)];
+  const plugins = [react(), tailwindcss(), chatbotDevApi(env), authDevApi(env)];
   try {
     // @ts-expect-error Optional dev-only source tagging plugin
     const m = await import('./.vite-source-tags.js');

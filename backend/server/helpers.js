@@ -1,5 +1,19 @@
 export function route(handler){return async (req,res)=>{res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, DELETE, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization');res.setHeader('Cache-Control','no-store');if(req.method==='OPTIONS')return res.status(204).end();try{return await handler(req,res);}catch(e){if(!e.status)console.error(e);return res.status(e.status||500).json({error:e.status?e.message:'Could not complete the request. Please try again.'});}};}
 export function fail(status,message){throw Object.assign(new Error(message),{status});}
+export function assertSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || !origin) return;
+  const requestHost = req.headers.host;
+  let originHost;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    fail(403, 'Invalid request origin.');
+  }
+  if (!requestHost || originHost.toLowerCase() !== requestHost.toLowerCase()) {
+    fail(403, 'Invalid request origin.');
+  }
+}
 export async function rows(query){const {data,error}=await query;if(error)throw error;return data;}
 export const publicCols='id,name,headline,bio,avatar,education,interests,languages,availability,location,onboarded';
 export const text=(v,max=300)=>typeof v==='string'?v.trim().slice(0,max):'';

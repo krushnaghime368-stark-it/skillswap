@@ -17,21 +17,47 @@ function formatAuthError(error: unknown): Error {
 }
 
 export const authService = {
-  async signUp(email: string, password: string, fullName: string) {
+  async signUp(email: string, password: string, fullName: string, recoveryQuestion: string, recoveryAnswer: string) {
     ensureConfigured();
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        data: {
-          full_name: fullName.trim(),
-          name: fullName.trim(),
-        },
+    const response = await fetch('/api/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: email.trim(),
+        password,
+        fullName: fullName.trim(),
+        recoveryQuestion,
+        recoveryAnswer: recoveryAnswer.trim(),
         emailRedirectTo: `${window.location.origin}/`,
-      },
+      }),
     });
-    if (error) throw formatAuthError(error);
-    return data;
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw formatAuthError(new Error(typeof result.error === 'string' ? result.error : 'Unable to create your account.'));
+    }
+    if (result.session?.access_token && result.session.refresh_token) {
+      const { data, error } = await supabase.auth.setSession({
+        access_token: result.session.access_token,
+        refresh_token: result.session.refresh_token,
+      });
+      if (error) throw formatAuthError(error);
+      return { ...result, session: data.session };
+    }
+    return result;
+  },
+
+  async resetPasswordWithQuestion(email: string, question: string, answer: string, password: string) {
+    ensureConfigured();
+    const response = await fetch('/api/recovery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), question, answer: answer.trim(), password }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(typeof result.error === 'string' ? result.error : 'Unable to verify recovery details.');
+    }
+    return result;
   },
 
   async signIn(email: string, password: string) {

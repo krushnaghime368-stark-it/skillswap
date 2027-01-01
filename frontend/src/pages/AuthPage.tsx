@@ -7,6 +7,13 @@ import { Brand } from '../ui';
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
+const recoveryQuestions = [
+  { value: 'first_pet', label: 'What was the name of your first pet?' },
+  { value: 'first_school', label: 'What was the name of your first school?' },
+  { value: 'birth_city', label: 'In what city were you born?' },
+  { value: 'childhood_friend', label: 'What was the first name of your childhood best friend?' },
+] as const;
+
 export function AuthPage({
   initialMode = 'login',
   onPasswordResetDone,
@@ -17,6 +24,8 @@ export function AuthPage({
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [recoveryQuestion, setRecoveryQuestion] = useState('');
+  const [recoveryAnswer, setRecoveryAnswer] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -34,14 +43,19 @@ export function AuthPage({
       if (mode === 'login') {
         await authService.signIn(email, password);
       } else if (mode === 'register') {
-        const data = await authService.signUp(email, password, fullName);
+        const data = await authService.signUp(email, password, fullName, recoveryQuestion, recoveryAnswer);
         if (!data.session) {
           setNotice('Account created! Please check your email to confirm your address, then sign in.');
           setMode('login');
         }
       } else if (mode === 'forgot') {
-        await authService.sendPasswordResetEmail(email);
-        setNotice('Password reset link sent! Check your inbox and follow the link to set a new password.');
+        if (password !== confirmPassword) throw new Error('Passwords do not match.');
+        await authService.resetPasswordWithQuestion(email, recoveryQuestion, recoveryAnswer, password);
+        setPassword('');
+        setConfirmPassword('');
+        setRecoveryAnswer('');
+        setMode('login');
+        setNotice('Your password has been updated. Sign in with your new password.');
       } else if (mode === 'reset') {
         if (password !== confirmPassword) {
           throw new Error('Passwords do not match.');
@@ -50,6 +64,20 @@ export function AuthPage({
         setNotice('Your password has been updated.');
         onPasswordResetDone?.();
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendEmailReset() {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await authService.sendPasswordResetEmail(email);
+      setNotice('Password reset link sent! Check your inbox and follow the link to set a new password.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
     } finally {
@@ -67,7 +95,7 @@ export function AuthPage({
   const subtitle = {
     login: 'Welcome back. Enter your credentials to continue.',
     register: 'Start exchanging skills and scheduling sessions.',
-    forgot: 'Enter your email and we will send you a reset link.',
+    forgot: 'Answer your security question and choose a new password.',
     reset: 'Choose a strong new password for your account.',
   }[mode];
 
@@ -180,6 +208,50 @@ export function AuthPage({
             </div>
           )}
 
+          {(mode === 'register' || mode === 'forgot') && (
+            <>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label htmlFor="auth-recovery-question" style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
+                  Security question
+                </label>
+                <select
+                  id="auth-recovery-question"
+                  value={recoveryQuestion}
+                  onChange={(e) => {
+                    setRecoveryQuestion(e.target.value);
+                    if (error) setError('');
+                  }}
+                  required
+                  style={{ ...inputStyle, padding: '11px 14px' }}
+                >
+                  <option value="" disabled>Choose a question</option>
+                  {recoveryQuestions.map((question) => (
+                    <option key={question.value} value={question.value}>{question.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label htmlFor="auth-recovery-answer" style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
+                  Security answer
+                </label>
+                <input
+                  id="auth-recovery-answer"
+                  type="text"
+                  value={recoveryAnswer}
+                  onChange={(e) => {
+                    setRecoveryAnswer(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder="Enter your answer"
+                  autoComplete="off"
+                  required
+                  maxLength={100}
+                  style={{ ...inputStyle, paddingLeft: '14px' }}
+                />
+              </div>
+            </>
+          )}
+
           {mode !== 'reset' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <label htmlFor="auth-email" style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
@@ -214,11 +286,10 @@ export function AuthPage({
             </div>
           )}
 
-          {mode !== 'forgot' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <label htmlFor="auth-password" style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
-                  {mode === 'reset' ? 'New password' : 'Password'}
+                  {mode === 'reset' || mode === 'forgot' ? 'New password' : 'Password'}
                 </label>
                 {mode === 'login' && (
                   <button
@@ -266,6 +337,7 @@ export function AuthPage({
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   required
                   minLength={8}
+                  maxLength={mode === 'register' || mode === 'forgot' ? 128 : undefined}
                   style={{ ...inputStyle, paddingRight: '42px' }}
                 />
                 <button
@@ -289,10 +361,9 @@ export function AuthPage({
                   {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
-            </div>
-          )}
+          </div>
 
-          {mode === 'reset' && (
+          {(mode === 'reset' || mode === 'forgot') && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <label htmlFor="auth-confirm" style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
                 Confirm new password
@@ -318,6 +389,7 @@ export function AuthPage({
                   autoComplete="new-password"
                   required
                   minLength={8}
+                  maxLength={mode === 'forgot' ? 128 : undefined}
                   style={inputStyle}
                 />
               </div>
@@ -387,9 +459,27 @@ export function AuthPage({
                 : mode === 'register'
                   ? 'Create account'
                   : mode === 'forgot'
-                    ? 'Send reset link'
+                    ? 'Reset password'
                     : 'Update password'}
           </button>
+          {mode === 'forgot' && (
+            <button
+              type="button"
+              disabled={busy || !email.trim()}
+              onClick={() => void sendEmailReset()}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#2563eb',
+                cursor: busy || !email.trim() ? 'not-allowed' : 'pointer',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                padding: '2px 0',
+              }}
+            >
+              Send an email reset link instead
+            </button>
+          )}
         </form>
 
         <p style={{ textAlign: 'center', marginTop: '20px', fontSize: '0.85rem', color: '#64748b' }}>

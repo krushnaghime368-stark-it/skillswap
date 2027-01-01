@@ -7,37 +7,73 @@ import {
   ArrowUpRight,
   BookOpen,
   CalendarDays,
-  ChevronDown,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Compass,
+  GraduationCap,
   Plus,
   Sparkles,
+  Timer,
   Users,
   Video,
 } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Avatar, Empty, Heading, Pill } from './ui';
+import { Avatar, Empty, Pill } from './ui';
 import { completion, formatDate, hours, matches } from './model';
 import type { MatchResult, Notification, Session, WorkspaceData } from './types/database';
 
 function WeeklyChart({ data }: { data: WorkspaceData }) {
-  const [week, setWeek] = useState(0);
+  const [period, setPeriod] = useState<'weekly' | 'monthly' | 'yearly'>('weekly');
+  const [periodOffset, setPeriodOffset] = useState(0);
   const [mode, setMode] = useState<'area' | 'bar'>('area');
 
   const chart = useMemo(() => {
     const ref = new Date();
     ref.setUTCHours(12, 0, 0, 0);
-    const start = new Date(ref);
-    start.setUTCDate(ref.getUTCDate() - ((ref.getUTCDay() + 6) % 7) - 7 * week);
+    const buckets: { label: string; start: Date; end: Date }[] = [];
 
-    return Array.from({ length: 7 }, (_, n) => {
-      const d = new Date(start);
-      d.setUTCDate(d.getUTCDate() + n);
-      const key = d.toISOString().slice(0, 10);
+    if (period === 'weekly') {
+      const start = new Date(ref);
+      start.setUTCDate(ref.getUTCDate() - ((ref.getUTCDay() + 6) % 7));
+      start.setUTCDate(start.getUTCDate() - 7 * periodOffset);
+      for (let n = 0; n < 7; n += 1) {
+        const day = new Date(start);
+        day.setUTCDate(start.getUTCDate() + n);
+        buckets.push({ label: formatDate(day.toISOString(), { weekday: 'short', timeZone: 'UTC' }), start: day, end: day });
+      }
+    } else if (period === 'monthly') {
+      const first = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() - periodOffset, 1, 12));
+      const daysInMonth = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+      const weeks = Math.ceil(daysInMonth / 7);
+      for (let n = 0; n < weeks; n += 1) {
+        const firstDay = n * 7 + 1;
+        const lastDay = Math.min(firstDay + 6, daysInMonth);
+        buckets.push({
+          label: `Week ${n + 1}`,
+          start: new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), firstDay, 12)),
+          end: new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), lastDay, 12)),
+        });
+      }
+    } else {
+      const year = ref.getUTCFullYear() - periodOffset;
+      for (let month = 0; month < 12; month += 1) {
+        buckets.push({
+          label: formatDate(new Date(Date.UTC(year, month, 1)).toISOString(), { month: 'short', timeZone: 'UTC' }),
+          start: new Date(Date.UTC(year, month, 1, 12)),
+          end: new Date(Date.UTC(year, month + 1, 0, 12)),
+        });
+      }
+    }
 
-      const daySessions = data.sessions.filter(
-        (s) => s.status === 'completed' && s.starts_at.slice(0, 10) === key
-      );
+    return buckets.map(({ label, start, end }) => {
+      const startKey = start.toISOString().slice(0, 10);
+      const endKey = end.toISOString().slice(0, 10);
+      const daySessions = data.sessions.filter((s) => {
+        const sessionDay = s.starts_at.slice(0, 10);
+        return s.status === 'completed' && sessionDay >= startKey && sessionDay <= endKey;
+      });
       const learningMins = daySessions
         .filter((s) => s.partner_id === data.viewer.id)
         .reduce((acc, s) => acc + s.duration_minutes, 0);
@@ -46,46 +82,84 @@ function WeeklyChart({ data }: { data: WorkspaceData }) {
         .reduce((acc, s) => acc + s.duration_minutes, 0);
 
       return {
-        day: formatDate(d.toISOString(), { weekday: 'short', timeZone: 'UTC' }),
-        date: key,
+        day: label,
+        dateLabel: startKey === endKey
+          ? formatDate(start.toISOString(), { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })
+          : `${formatDate(start.toISOString(), { month: 'short', day: 'numeric', timeZone: 'UTC' })} – ${formatDate(end.toISOString(), { month: 'short', day: 'numeric', timeZone: 'UTC' })}`,
         Learning: hours(learningMins),
         Teaching: hours(teachingMins),
       };
     });
-  }, [data.sessions, data.viewer.id, week]);
+  }, [data.sessions, data.viewer.id, period, periodOffset]);
 
   const totalLearn = Number(chart.reduce((v, p) => v + p.Learning, 0).toFixed(1));
   const totalTeach = Number(chart.reduce((v, p) => v + p.Teaching, 0).toFixed(1));
   const totalHrs = Number((totalLearn + totalTeach).toFixed(1));
   const hasWeeklyActivity = chart.some((point) => point.Learning > 0 || point.Teaching > 0);
-  const peak = chart.reduce(
-    (best, p) => (p.Learning + p.Teaching > best.Learning + best.Teaching ? p : best),
-    chart[0]
-  );
+  const peak = useMemo(() => {
+    const today = new Date();
+    today.setUTCHours(12, 0, 0, 0);
+    let rangeStart: Date;
+    let rangeEnd: Date;
+    if (period === 'weekly') {
+      rangeStart = new Date(today);
+      rangeStart.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7));
+      rangeStart.setUTCDate(rangeStart.getUTCDate() - 7 * periodOffset);
+      rangeEnd = new Date(rangeStart);
+      rangeEnd.setUTCDate(rangeStart.getUTCDate() + 6);
+    } else if (period === 'monthly') {
+      rangeStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - periodOffset, 1));
+      rangeEnd = new Date(Date.UTC(rangeStart.getUTCFullYear(), rangeStart.getUTCMonth() + 1, 0));
+    } else {
+      const year = today.getUTCFullYear() - periodOffset;
+      rangeStart = new Date(Date.UTC(year, 0, 1));
+      rangeEnd = new Date(Date.UTC(year, 11, 31));
+    }
+    const startKey = rangeStart.toISOString().slice(0, 10);
+    const endKey = rangeEnd.toISOString().slice(0, 10);
+    const sessionsByDay = new Map<string, number>();
+    data.sessions.filter((session) => session.status === 'completed').forEach((session) => {
+      const key = session.starts_at.slice(0, 10);
+      if (key >= startKey && key <= endKey) {
+        sessionsByDay.set(key, (sessionsByDay.get(key) ?? 0) + session.duration_minutes);
+      }
+    });
+    const peakDay = [...sessionsByDay.entries()].sort((a, b) => b[1] - a[1])[0];
+    return peakDay
+      ? formatDate(`${peakDay[0]}T12:00:00Z`, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+      : '—';
+  }, [data.sessions, period, periodOffset]);
   const chartMax = Math.max(4, Math.ceil(Math.max(...chart.map((p) => Math.max(p.Teaching, p.Learning))) + 1));
+  const periodLabel = useMemo(() => {
+    const today = new Date();
+    today.setUTCHours(12, 0, 0, 0);
+    if (period === 'weekly') {
+      const start = new Date(today);
+      start.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7) - 7 * periodOffset);
+      const end = new Date(start);
+      end.setUTCDate(start.getUTCDate() + 6);
+      return `${formatDate(start.toISOString(), { month: 'short', day: 'numeric', timeZone: 'UTC' })} – ${formatDate(end.toISOString(), { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
+    }
+    if (period === 'monthly') {
+      return formatDate(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - periodOffset, 1)).toISOString(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    }
+    return String(today.getUTCFullYear() - periodOffset);
+  }, [period, periodOffset]);
 
   return (
-    <section className="panel chart-panel">
+    <section className="panel chart-panel dashboard-chart">
       <div className="panel-top">
         <div>
-          <h2>Weekly activity</h2>
+          <h2>{period[0].toUpperCase() + period.slice(1)} activity</h2>
           <p>Track your completed learning and teaching sessions.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+          <div className="chart-mode-toggle">
             <button
               type="button"
               aria-pressed={mode === 'area'}
               onClick={() => setMode('area')}
-              style={{
-                padding: '5px 12px',
-                fontSize: 12,
-                fontWeight: 500,
-                border: 'none',
-                cursor: 'pointer',
-                background: mode === 'area' ? '#252b36' : '#fff',
-                color: mode === 'area' ? '#fff' : '#475569',
-              }}
+              className={mode === 'area' ? 'selected' : ''}
             >
               Area
             </button>
@@ -93,50 +167,33 @@ function WeeklyChart({ data }: { data: WorkspaceData }) {
               type="button"
               aria-pressed={mode === 'bar'}
               onClick={() => setMode('bar')}
-              style={{
-                padding: '5px 12px',
-                fontSize: 12,
-                fontWeight: 500,
-                border: 'none',
-                cursor: 'pointer',
-                background: mode === 'bar' ? '#252b36' : '#fff',
-                color: mode === 'bar' ? '#fff' : '#475569',
-              }}
+              className={mode === 'bar' ? 'selected' : ''}
             >
               Bar
             </button>
           </div>
-          <label className="select-plain">
-            <CalendarDays size={15} />
-            <select aria-label="Activity date range" value={week} onChange={(e) => setWeek(Number(e.target.value))}>
-              <option value={0}>This week</option>
-              <option value={1}>Last week</option>
-              <option value={2}>2 weeks ago</option>
-            </select>
-            <ChevronDown size={14} />
-          </label>
+          <div className="activity-controls">
+            <div className="activity-period-toggle" role="group" aria-label="Activity date range">
+              {(['weekly', 'monthly', 'yearly'] as const).map((value) => (
+                <button key={value} type="button" aria-pressed={period === value} className={period === value ? 'selected' : ''} onClick={() => { setPeriod(value); setPeriodOffset(0); }}>
+                  {value[0].toUpperCase() + value.slice(1)}
+                </button>
+              ))}
+            </div>
+            <div className="activity-period-nav">
+              <button type="button" aria-label={`View previous ${period} period`} onClick={() => setPeriodOffset((offset) => offset + 1)}><ChevronLeft size={15} /></button>
+              <button type="button" aria-label={`View next ${period} period`} disabled={periodOffset === 0} onClick={() => setPeriodOffset((offset) => Math.max(0, offset - 1))}><ChevronRight size={15} /></button>
+            </div>
+            <span className="activity-period-label">{periodLabel}</span>
+          </div>
         </div>
       </div>
 
       <div className="weekly-summary-grid">
-        <div style={{ padding: '10px 12px', borderRadius: 8, background: '#f5f6f8', border: '1px solid #e4e6e9' }}>
-          <small style={{ color: '#64748b', display: 'block', fontSize: 11, fontWeight: 500 }}>Total</small>
-          <strong style={{ fontSize: 16, color: '#202124' }}>{totalHrs} hrs</strong>
-        </div>
-        <div style={{ padding: '10px 12px', borderRadius: 8, background: '#f5f6f8', border: '1px solid #e4e6e9' }}>
-          <small style={{ color: '#64748b', display: 'block', fontSize: 11, fontWeight: 500 }}>Learning</small>
-          <strong style={{ fontSize: 16, color: '#41454d' }}>{totalLearn} hrs</strong>
-        </div>
-        <div style={{ padding: '10px 12px', borderRadius: 8, background: '#f5f6f8', border: '1px solid #e4e6e9' }}>
-          <small style={{ color: '#475569', display: 'block', fontSize: 11, fontWeight: 500 }}>Teaching</small>
-          <strong style={{ fontSize: 16, color: '#41454d' }}>{totalTeach} hrs</strong>
-        </div>
-        <div style={{ padding: '10px 12px', borderRadius: 8, background: '#f5f6f8', border: '1px solid #e4e6e9' }}>
-          <small style={{ color: '#64748b', display: 'block', fontSize: 11, fontWeight: 500 }}>Peak day</small>
-          <strong style={{ fontSize: 16, color: '#202124' }}>
-            {peak && peak.Learning + peak.Teaching > 0 ? peak.day : '—'}
-          </strong>
-        </div>
+        <div><small>Total</small><strong>{totalHrs} hrs</strong></div>
+        <div className="learning-summary"><small>Learning</small><strong>{totalLearn} hrs</strong></div>
+        <div className="teaching-summary"><small>Teaching</small><strong>{totalTeach} hrs</strong></div>
+        <div><small>Most active day</small><strong>{peak}</strong></div>
       </div>
 
       {hasWeeklyActivity ? <>
@@ -154,12 +211,12 @@ function WeeklyChart({ data }: { data: WorkspaceData }) {
             <AreaChart data={chart} margin={{ top: 8, right: 10, left: -23, bottom: 0 }}>
               <defs>
                 <linearGradient id="learning-fill" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="#64748b" stopOpacity={0.14} />
-                  <stop offset="100%" stopColor="#64748b" stopOpacity={0.01} />
+                  <stop offset="0%" stopColor="var(--learning)" stopOpacity={0.14} />
+                  <stop offset="100%" stopColor="var(--learning)" stopOpacity={0.01} />
                 </linearGradient>
                 <linearGradient id="teaching-fill" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="#9aa6b4" stopOpacity={0.14} />
-                  <stop offset="100%" stopColor="#9aa6b4" stopOpacity={0.01} />
+                  <stop offset="0%" stopColor="var(--teaching)" stopOpacity={0.14} />
+                  <stop offset="100%" stopColor="var(--teaching)" stopOpacity={0.01} />
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} strokeDasharray="4 4" stroke="#e2e8f0" />
@@ -175,19 +232,12 @@ function WeeklyChart({ data }: { data: WorkspaceData }) {
               <Tooltip
                 formatter={(v) => `${v} hrs`}
                 labelFormatter={(_label, payload) =>
-                  payload?.[0]?.payload?.date
-                    ? formatDate(payload[0].payload.date + 'T12:00:00Z', {
-                        weekday: 'long',
-                        month: 'short',
-                        day: 'numeric',
-                        timeZone: 'UTC',
-                      })
-                    : String(_label)
+                  payload?.[0]?.payload?.dateLabel || String(_label)
                 }
                 contentStyle={{ border: '1px solid #e2e8f0', borderRadius: 10, fontSize: 12, boxShadow: '0 4px 12px rgba(15,23,42,0.08)' }}
               />
-              <Area type="monotone" dataKey="Learning" stroke="#53677e" strokeWidth={2.1} fill="url(#learning-fill)" activeDot={{ r: 4 }} />
-              <Area type="monotone" dataKey="Teaching" stroke="#9aa6b4" strokeWidth={2.1} fill="url(#teaching-fill)" activeDot={{ r: 5 }} />
+              <Area type="monotone" dataKey="Learning" stroke="var(--learning)" strokeWidth={2.1} fill="url(#learning-fill)" activeDot={{ r: 4 }} />
+              <Area type="monotone" dataKey="Teaching" stroke="var(--teaching)" strokeWidth={2.1} fill="url(#teaching-fill)" activeDot={{ r: 5 }} />
             </AreaChart>
           ) : (
             <BarChart data={chart} margin={{ top: 8, right: 10, left: -23, bottom: 0 }}>
@@ -204,24 +254,17 @@ function WeeklyChart({ data }: { data: WorkspaceData }) {
               <Tooltip
                 formatter={(v) => `${v} hrs`}
                 labelFormatter={(_label, payload) =>
-                  payload?.[0]?.payload?.date
-                    ? formatDate(payload[0].payload.date + 'T12:00:00Z', {
-                        weekday: 'long',
-                        month: 'short',
-                        day: 'numeric',
-                        timeZone: 'UTC',
-                      })
-                    : String(_label)
+                  payload?.[0]?.payload?.dateLabel || String(_label)
                 }
                 contentStyle={{ border: '1px solid #e2e8f0', borderRadius: 10, fontSize: 12, boxShadow: '0 4px 12px rgba(15,23,42,0.08)' }}
               />
-              <Bar dataKey="Learning" fill="#53677e" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Teaching" fill="#9aa6b4" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="Learning" fill="var(--learning)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Teaching" fill="var(--teaching)" radius={[6, 6, 0, 0]} />
             </BarChart>
           )}
         </ResponsiveContainer>
       </div>
-      </> : <div className="weekly-empty"><Empty title="No completed sessions this week" detail="Your learning and teaching hours will appear after a session is completed." /></div>}
+      </> : <div className="weekly-empty"><Empty title={`No completed sessions this ${period === 'weekly' ? 'week' : period === 'monthly' ? 'month' : 'year'}`} detail="Your learning and teaching hours will appear here after a session is completed." action={<NavLink className="btn secondary" to="/schedule"><CalendarDays size={15} /> Schedule a session</NavLink>} /></div>}
     </section>
   );
 }
@@ -296,9 +339,9 @@ function DashboardAnalytics({ data }: { data: WorkspaceData }) {
           <YAxis yAxisId="sessions" allowDecimals={false} axisLine={false} tickLine={false} tick={chartTheme.axis} />
           <YAxis yAxisId="hours" orientation="right" allowDecimals={false} axisLine={false} tickLine={false} tick={chartTheme.axis} />
           <Tooltip contentStyle={chartTheme.tooltip} />
-          <Bar yAxisId="sessions" dataKey="completed" name="Completed sessions" fill="#53677e" radius={[3, 3, 0, 0]} />
-          <Bar yAxisId="sessions" dataKey="scheduled" name="Scheduled sessions" fill="#c2c9d1" radius={[3, 3, 0, 0]} />
-          <Line yAxisId="hours" type="monotone" dataKey="learningHours" name="Learning hours" stroke="#887e91" strokeWidth={2} dot={{ r: 2, fill: '#887e91' }} />
+          <Bar yAxisId="sessions" dataKey="completed" name="Completed sessions" fill="var(--completed)" radius={[3, 3, 0, 0]} />
+          <Bar yAxisId="sessions" dataKey="scheduled" name="Scheduled sessions" fill="var(--active)" radius={[3, 3, 0, 0]} />
+          <Line yAxisId="hours" type="monotone" dataKey="learningHours" name="Learning hours" stroke="var(--learning)" strokeWidth={2} dot={{ r: 2, fill: 'var(--learning)' }} />
         </ComposedChart>
       </ResponsiveContainer></div></> : <Empty title="No session activity yet" detail="Completed and scheduled sessions will appear here." />}
     </section>
@@ -311,7 +354,7 @@ function DashboardAnalytics({ data }: { data: WorkspaceData }) {
           <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={chartTheme.axis} />
           <YAxis type="category" dataKey="category" width={92} axisLine={false} tickLine={false} tick={chartTheme.axis} />
           <Tooltip contentStyle={chartTheme.tooltip} />
-          <Bar dataKey="count" name="Listed skills" fill="#69798b" radius={[0, 4, 4, 0]} />
+          <Bar dataKey="count" name="Listed skills" fill="var(--teaching)" radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer></div> : <Empty title="No skill categories yet" detail="Add a skill to see your distribution." />}
     </section>
@@ -324,7 +367,7 @@ function DashboardAnalytics({ data }: { data: WorkspaceData }) {
           <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={chartTheme.axis} />
           <YAxis type="category" dataKey="status" width={76} axisLine={false} tickLine={false} tick={chartTheme.axis} />
           <Tooltip contentStyle={chartTheme.tooltip} />
-          <Bar dataKey="count" name="Requests" fill="#788596" radius={[0, 4, 4, 0]} />
+          <Bar dataKey="count" name="Requests" fill="var(--pending)" radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer></div> : <Empty title="No exchange requests yet" detail="Request activity will be summarized here." />}
     </section>
@@ -358,25 +401,45 @@ export function SessionRow({ session, data }: { session: Session; data: Workspac
   const exchange = data.exchanges.find((item) => item.id === session.exchange_request_id);
   const skillTaught = exchange ? (exchange.sender_id === data.viewer.id ? exchange.offered_skill_name : exchange.wanted_skill_name) : session.skill_name;
   const skillLearned = exchange ? (exchange.sender_id === data.viewer.id ? exchange.wanted_skill_name : exchange.offered_skill_name) : '';
+  const startsIn = now === null ? '' : (() => {
+    const minutes = Math.ceil((new Date(session.starts_at).getTime() - now) / 60_000);
+    if (minutes <= 0) return 'Starting now';
+    if (minutes < 60) return `Starts in ${minutes} min`;
+    const remainingHours = Math.ceil(minutes / 60);
+    if (remainingHours < 24) return `Starts in ${remainingHours}h`;
+    return `Starts in ${Math.ceil(remainingHours / 24)} days`;
+  })();
   return (
     <div className="session-row session-row-meeting">
       <span className="session-date">
         <small>{formatDate(session.starts_at, { month: 'short' })}</small>
         <b>{formatDate(session.starts_at, { day: 'numeric' })}</b>
+        <small className="session-weekday">{formatDate(session.starts_at, { weekday: 'short' })}</small>
       </span>
-      <span className="session-info">
-        <strong>{session.title}</strong>
-        <span>
+      <div className="session-info">
+        <div className="session-title-line">
+          <strong>{session.title}</strong>
+          <span className="session-status-chip">Scheduled</span>
+        </div>
+        <span className="session-partner-line">
           <Avatar person={person} size={18} />
-          {person?.full_name || 'SkillSwap member'} <i /> {formatDate(session.starts_at, { hour: 'numeric', minute: '2-digit' })} <i /> {session.status.replace('_', ' ')}
+          {person?.full_name || 'SkillSwap member'}
         </span>
-        <small className="session-skill">Teaching: {skillTaught || 'Skill exchange'}{skillLearned ? ` · Learning: ${skillLearned}` : ''} · {session.duration_minutes} min</small>
-      </span>
+        <span className="session-skill-line">
+          <span className="session-skill-detail teaching-chip"><Sparkles size={13} /> Teaching <b>{skillTaught || 'Skill exchange'}</b></span>
+          {skillLearned && <span className="session-skill-detail learning-chip"><GraduationCap size={13} /> Learning <b>{skillLearned}</b></span>}
+        </span>
+        <span className="session-meta-line">
+          <span><Clock3 size={13} /> {formatDate(session.starts_at, { hour: 'numeric', minute: '2-digit' })}</span>
+          <span><Timer size={13} /> {session.duration_minutes} min</span>
+          {startsIn && <span className="session-countdown">{startsIn}</span>}
+        </span>
+      </div>
       {joinAvailable ? (
         <NavLink to={'/meeting/' + session.id} className="session-join" aria-label={'Join meeting: ' + session.title}>
-          <Video size={16} /> Join meeting
+          <Video size={16} /> Join session
         </NavLink>
-      ) : <span className="session-join-locked">{session.status === 'scheduled' ? session.meeting_room_id ? 'Join opens 10 min before' : 'Meeting link unavailable' : session.status.replace('_', ' ')}</span>}
+      ) : session.status === 'scheduled' && !session.meeting_room_id ? <span className="session-join-locked">Meeting link unavailable</span> : <span className="session-join-locked">Join opens 10 min before</span>}
     </div>
   );
 }
@@ -410,7 +473,7 @@ export function ActivityList({ rows, onRead }: { rows: Notification[]; onRead?: 
           }}
           style={{ opacity: a.is_read ? 0.72 : 1, cursor: onRead && !a.is_read ? 'pointer' : 'default' }}
         >
-          <span className="mini-icon mint">
+          <span className="mini-icon active">
             <ActivityIcon size={16} />
           </span>
           <div>
@@ -427,243 +490,74 @@ export function ActivityList({ rows, onRead }: { rows: Notification[]; onRead?: 
 }
 
 export default function Dashboard({
-  data,
-  openMatch,
-  launch,
-}: {
-  data: WorkspaceData;
-  openMatch: (m: MatchResult) => void;
-  launch: (key: string) => void;
-}) {
+  data, openMatch, launch,
+}: { data: WorkspaceData; openMatch: (m: MatchResult) => void; launch: (key: string) => void }) {
   const stats = [
-    {
-      label: 'Pending requests',
-      value: data.stats.pendingRequests,
-      suffix: '',
-      icon: Clock3,
-      tone: 'amber',
-      caption: 'Waiting for a response',
-    },
-    {
-      label: 'Active exchanges',
-      value: data.stats.activeExchanges,
-      suffix: '',
-      icon: Users,
-      tone: 'mint',
-      caption: 'Ready to schedule and learn',
-    },
-    {
-      label: 'Sessions completed',
-      value: data.stats.completedSessions,
-      suffix: '',
-      icon: Clock3,
-      tone: 'neutral',
-      caption: `${data.stats.teachingHours}h taught`,
-    },
-    {
-      label: 'Hours learning',
-      value: data.stats.learningHours,
-      suffix: '',
-      icon: BookOpen,
-      tone: 'lavender',
-      caption: 'Hours from completed learning sessions',
-    },
+    { label: 'Pending requests', value: data.stats.pendingRequests, icon: Clock3, tone: 'pending', caption: 'Waiting for a response', to: '/exchanges' },
+    { label: 'Active exchanges', value: data.stats.activeExchanges, icon: Users, tone: 'active', caption: 'Ready to schedule and learn', to: '/exchanges' },
+    { label: 'Sessions completed', value: data.stats.completedSessions, icon: CheckCircle2, tone: 'completed', caption: data.stats.teachingHours + 'h taught', to: '/schedule' },
+    { label: 'Hours learning', value: data.stats.learningHours, icon: BookOpen, tone: 'learning', caption: 'Hours from completed learning sessions', to: '/learning' },
   ];
-
   const now = new Date();
   const upcoming = data.sessions
     .filter((s) => s.status === 'scheduled' && new Date(s.starts_at).getTime() + s.duration_minutes * 60_000 >= now.getTime())
-    .slice(0, 2);
+    .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
+    .slice(0, 3);
   const pending = data.exchanges.filter((e) => e.status === 'pending');
   const suggested = matches(data).slice(0, 2);
   const progress = completion(data.viewer);
   const firstName = data.viewer.full_name.trim().split(/\s+/)[0] || 'there';
-
-  return (
-    <>
-      <Heading
-        title="Overview"
-        description="Here’s what’s happening in your learning workspace."
-        action={
-          <div className="date-chip">
-            <CalendarDays size={16} />
-            {formatDate(now.toISOString(), { weekday: 'long', month: 'long', day: 'numeric' })}
-          </div>
-        }
-      />
-
-      <section className="hero dashboard-hero">
-        <div className="hero-content">
-          <div className="hero-tag">
-            <Sparkles size={13} /> YOUR LEARNING JOURNEY
-          </div>
-          <h2>
-            Welcome back, {firstName}! <span className="wave">👋</span>
-          </h2>
-          <p>Keep your skill exchange moving. Find a partner, plan a session, or pick up where you left off.</p>
-          <div className="dashboard-hero-actions">
-            <NavLink to="/explore" className="btn hero-btn">Explore skills <ArrowRight size={16} /></NavLink>
-            <button type="button" className="dashboard-secondary-action" onClick={() => launch('session')}>
-              <CalendarDays size={15} /> Schedule session
-            </button>
-          </div>
-        </div>
-        <div className="dashboard-hero-summary" aria-label="Your exchange summary">
-          <div className="dashboard-summary-heading">
-            <span className="dashboard-summary-icon"><ActivityIcon size={16} /></span>
-            <span><strong>Your exchange snapshot</strong><small>Current workspace activity</small></span>
-          </div>
-          <div className="dashboard-summary-stats">
-            <div><strong>{data.stats.activeExchanges}</strong><span>active exchanges</span></div>
-            <div><strong>{data.stats.teachingSkillsCount}</strong><span>skills offered</span></div>
-            <div><strong>{data.stats.learningInterestsCount}</strong><span>skills to learn</span></div>
-          </div>
-          {data.stats.learningInterestsCount === 0 && <NavLink className="dashboard-summary-link" to="/profile">Add a learning goal <ArrowRight size={14} /></NavLink>}
-        </div>
+  const mySkills = data.userSkills.filter((skill) => skill.user_id === data.viewer.id);
+  const teachingSkills = mySkills.filter((skill) => skill.direction === 'teach');
+  const learningSkills = mySkills.filter((skill) => skill.direction === 'learn');
+  return <div className="dashboard-page">
+    <header className="dashboard-header">
+    <div className="dashboard-welcome">
+      <span className="dashboard-eyebrow"><Sparkles size={14} /> YOUR LEARNING SPACE</span>
+      <h1>Welcome back, {firstName}</h1>
+      <p>A little progress each day adds up. Ready to learn something new?</p>
+    </div>
+      <div className="dashboard-header-actions">
+        <span className="date-chip"><CalendarDays size={16} />{formatDate(now.toISOString(), { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+        <NavLink to="/explore" className="btn primary dashboard-explore-action"><Compass size={15} /> Explore skills</NavLink>
+      <button type="button" className="btn secondary dashboard-secondary-action" onClick={() => launch('session')}><CalendarDays size={15} /> Schedule session</button>
+      </div>
+    </header>
+    <div className="stats-grid dashboard-stats">{stats.map(({ label, value, icon: Icon, tone, caption, to }) => <NavLink className={'panel stat stat-' + tone + ' dashboard-stat-link'} to={to} key={label} aria-label={`${label}: ${value}. ${caption}`}>
+      <div className="stat-label"><span className={'stat-icon ' + tone}><Icon size={18} /></span><span>{label}</span></div><div className="stat-value">{value}</div><p>{caption}</p>
+    </NavLink>)}</div>
+    <div className="dashboard-grid dashboard-primary-grid">
+      <WeeklyChart data={data} />
+      <section className="panel upcoming-panel">
+        <div className="panel-top"><div><h2>Upcoming sessions</h2><p>Make time to learn something new.</p></div><span className="mini-icon active"><CalendarDays size={17} /></span></div>
+        <div className="sessions-list">{upcoming.length ? upcoming.map((s) => <SessionRow key={s.id} data={data} session={s} />) : <Empty title="No upcoming sessions" detail="Book a session with a learning partner." action={<button className="btn secondary" onClick={() => launch('session')}><CalendarDays size={15} /> Schedule your first session</button>} />}</div>
+        <NavLink className="outline-link" to="/schedule">View schedule <ArrowRight size={15} /></NavLink>
       </section>
-
-      <div className="stats-grid">
-        {stats.map(({ label, value, suffix, icon: Icon, tone, caption }) => (
-          <article className="panel stat" key={label}>
-            <div className="stat-label">
-              <span className={'stat-icon ' + tone}>
-                <Icon size={19} />
-              </span>
-              <span>{label}</span>
-            </div>
-            <div className="stat-value">
-              {value} {suffix && <small>{suffix}</small>}
-            </div>
-            <p>{caption}</p>
-          </article>
-        ))}
-      </div>
-
-      <div className="dashboard-grid">
-        <WeeklyChart data={data} />
-
-        <section className="panel upcoming-panel">
-          <div className="panel-top">
-            <div>
-              <h2>Upcoming sessions</h2>
-              <p>Make time to learn something new.</p>
-            </div>
-            <span className="mini-icon sky">
-              <CalendarDays size={17} />
-            </span>
-          </div>
-          <div className="sessions-list">
-            {upcoming.length ? (
-              upcoming.map((s) => <SessionRow key={s.id} data={data} session={s} />)
-            ) : (
-              <Empty title="No upcoming sessions" detail="Book a session with a learning partner." />
-            )}
-          </div>
-          <NavLink className="outline-link" to="/schedule">
-            View schedule <ArrowRight size={15} />
-          </NavLink>
-        </section>
-
-        <section className="panel lower-panel">
-          <div className="panel-top">
-            <div>
-              <h2>Recommended partners</h2>
-              <p>Find people whose skills complement yours.</p>
-            </div>
-            <NavLink to="/matches" className="text-btn">
-              View all <ArrowRight size={15} />
-            </NavLink>
-          </div>
-          {suggested.length ? (
-            suggested.map((m) => <MatchRow key={m.person.id} match={m} onClick={() => openMatch(m)} />)
-          ) : (
-            <Empty title="No matches yet" detail="Add a skill to see suggested partners." />
-          )}
-        </section>
-
-        <section className="panel lower-panel">
-          <div className="panel-top">
-            <div>
-              <h2>Exchange requests</h2>
-              <p>Keep track of your skill swaps.</p>
-            </div>
-            <Pill tone="amber">{pending.length} pending</Pill>
-          </div>
-          {pending.length ? (
-            pending.slice(0, 2).map((e) => {
-              const p = data.profiles.find((pr) => pr.id === (e.sender_id === data.viewer.id ? e.receiver_id : e.sender_id));
-              return (
-                <NavLink key={e.id} to="/exchanges" className="match-row">
-                  <Avatar person={p} size={34} />
-                  <span>
-                    <strong>{p?.full_name || 'SkillSwap member'}</strong>
-                    <small>
-                      {e.offered_skill_name} ↔ {e.wanted_skill_name}
-                    </small>
-                  </span>
-                  {e.sender_id === data.viewer.id ? <ArrowUpRight size={17} /> : <ArrowDownLeft size={17} />}
-                </NavLink>
-              );
-            })
-          ) : (
-            <Empty title="No pending requests" />
-          )}
-          <NavLink to="/exchanges" className="outline-link">
-            Manage requests <ArrowRight size={15} />
-          </NavLink>
-        </section>
-
-        <section className="panel lower-panel">
-          <div className="panel-top">
-            <div>
-              <h2>Recent activity</h2>
-              <p>Updates from across your workspace.</p>
-            </div>
-          </div>
-          <ActivityList rows={data.notifications.slice(0, 4)} />
-        </section>
-
-        <div className="dashboard-stack">
-          <section className="panel lower-panel">
-            <div className="panel-top">
-              <div>
-                <h2>Profile completion</h2>
-                <p>Help the right partners find you.</p>
-              </div>
-              <Pill>{progress}%</Pill>
-            </div>
-            <div className="progress">
-              <span style={{ width: progress + '%' }} />
-            </div>
-            <NavLink to="/profile" className="text-btn">
-              Update profile <ArrowRight size={15} />
-            </NavLink>
-          </section>
-
-          <section className="panel lower-panel">
-            <h2>Quick actions</h2>
-            <div className="quick-grid">
-              <NavLink to="/explore">
-                <Compass size={16} /> Explore skills
-              </NavLink>
-              <button onClick={() => launch('skill')}>
-                <Plus size={16} /> Add skill
-              </button>
-              <NavLink to="/matches">
-                <Sparkles size={16} /> Find match
-              </NavLink>
-              <button onClick={() => launch('session')}>
-                <CalendarDays size={16} /> Schedule session
-              </button>
-              <button onClick={() => launch('start-now')}>
-                <Video size={16} /> Start now
-              </button>
-            </div>
-          </section>
+      <section className="panel lower-panel my-skills-panel">
+        <div className="panel-top"><div><h2>My skills</h2><p>Skills you share and want to learn.</p></div><NavLink to="/skills" className="text-btn">Manage <ArrowRight size={15} /></NavLink></div>
+        <div className="my-skills-columns">
+          <div><h3><span className="skill-type-icon teaching"><Sparkles size={15} /></span>Skills offered <span className="skill-count">{teachingSkills.length}</span></h3>
+            {teachingSkills.length ? <div className="dashboard-skill-list">{teachingSkills.slice(0, 4).map((skill) => <span className="dashboard-skill-chip teaching-chip" key={skill.id}>{skill.name}</span>)}</div> : <p className="my-skills-empty">No skills offered yet.</p>}</div>
+          <div><h3><span className="skill-type-icon learning"><BookOpen size={15} /></span>Skills to learn <span className="skill-count">{learningSkills.length}</span></h3>
+            {learningSkills.length ? <div className="dashboard-skill-list">{learningSkills.slice(0, 4).map((skill) => <span className="dashboard-skill-chip learning-chip" key={skill.id}>{skill.name}</span>)}</div> : <p className="my-skills-empty">No learning goals added.</p>}</div>
         </div>
+        {learningSkills.length === 0 && <NavLink className="dashboard-goal-link" to="/profile"><Plus size={15} /> Add a learning goal <ArrowRight size={14} /></NavLink>}
+      </section>
+    </div>
+    <div className="dashboard-lower-grid">
+      <section className="panel lower-panel"><div className="panel-top"><div><h2>Recommended partners</h2><p>Find people whose skills complement yours.</p></div><NavLink to="/matches" className="text-btn">View all <ArrowRight size={15} /></NavLink></div>
+        {suggested.length ? suggested.map((m) => <MatchRow key={m.person.id} match={m} onClick={() => openMatch(m)} />) : <Empty title="No matches yet" detail="Add a skill to see suggested partners." />}
+      </section>
+      <section className="panel lower-panel"><div className="panel-top"><div><h2>Exchange requests</h2><p>Keep track of your skill swaps.</p></div><Pill tone="amber">{pending.length} pending</Pill></div>
+        {pending.length ? pending.slice(0, 2).map((e) => { const p = data.profiles.find((pr) => pr.id === (e.sender_id === data.viewer.id ? e.receiver_id : e.sender_id)); return <NavLink key={e.id} to="/exchanges" className="match-row"><Avatar person={p} size={34} /><span><strong>{p?.full_name || 'SkillSwap member'}</strong><small>{e.offered_skill_name} - {e.wanted_skill_name}</small></span>{e.sender_id === data.viewer.id ? <ArrowUpRight size={17} /> : <ArrowDownLeft size={17} />}</NavLink>; }) : <Empty title="No pending requests" />}
+        <NavLink to="/exchanges" className="outline-link">Manage requests <ArrowRight size={15} /></NavLink>
+      </section>
+      <section className="panel lower-panel"><div className="panel-top"><div><h2>Recent activity</h2><p>Updates from across your workspace.</p></div></div><ActivityList rows={data.notifications.slice(0, 4)} /></section>
+      <div className="dashboard-stack">
+        <section className="panel lower-panel"><div className="panel-top"><div><h2>Profile completion</h2><p>Help the right partners find you.</p></div><Pill>{progress}%</Pill></div><div className="progress"><span style={{ width: progress + '%' }} /></div><NavLink to="/profile" className="text-btn">Update profile <ArrowRight size={15} /></NavLink></section>
+        <section className="panel lower-panel"><h2>Quick actions</h2><div className="quick-grid"><NavLink to="/explore"><Compass size={16} /> Explore skills</NavLink><button onClick={() => launch('skill')}><Plus size={16} /> Add skill</button><NavLink to="/matches"><Sparkles size={16} /> Find match</NavLink><button onClick={() => launch('session')}><CalendarDays size={16} /> Schedule session</button><button onClick={() => launch('start-now')}><Video size={16} /> Start now</button></div></section>
       </div>
-
-      <DashboardAnalytics data={data} />
-    </>
-  );
+    </div>
+    <DashboardAnalytics data={data} />
+  </div>;
 }

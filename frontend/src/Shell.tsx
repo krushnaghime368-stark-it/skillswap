@@ -360,7 +360,7 @@ export function Shell() {
                     setMenu('search');
                   }}
                 />
-                <kbd>⌘ K</kbd>
+                <kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
               </form>
               {menu === 'search' && search.trim() && (
                 <div className="popover search-results">
