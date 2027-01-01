@@ -23,11 +23,13 @@ Vercel when it is a subdirectory of the connected repository.
 
 - Render Web Service build command: `npm install`
 - Render Web Service start command: `npm start`
-- Set `FRONTEND_ORIGIN` to the exact Vercel frontend origin (comma-separated
-  origins are supported). Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+- Set `FRONTEND_URL` to the exact Vercel frontend origin when deployed (no
+  path or wildcard). `http://localhost:5173` is always allowed for local
+  development. The legacy `FRONTEND_ORIGIN` variable is also accepted, with
+  comma-separated origins supported. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
   `SUPABASE_SERVICE_ROLE_KEY`, and `GROQ_API_KEY` in Render's environment.
   `GROQ_MODEL` is optional; `PORT` is assigned by Render.
-- In Vercel, set `VITE_API_BASE_URL` to the Render service origin without a
+- In Vercel, set `VITE_API_URL` to the Render service origin without a
   trailing slash, plus `VITE_SUPABASE_URL` and either
   `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY`.
 - Never set service-role or Groq secrets as Vercel `VITE_` variables. The
