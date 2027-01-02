@@ -5,6 +5,7 @@ import assistant from '../api/assistant.js';
 import community from '../api/community.js';
 import dailyMeetingToken from '../api/daily-meeting-token.js';
 import exchanges from '../api/exchanges.js';
+import learningResources from '../api/learning-resources.js';
 import messages from '../api/messages.js';
 import profile from '../api/profile.js';
 import recovery from '../api/recovery.js';
@@ -20,6 +21,7 @@ const apiHandlers = {
   '/api/community': community,
   '/api/daily-meeting-token': dailyMeetingToken,
   '/api/exchanges': exchanges,
+  '/api/learning-resources': learningResources,
   '/api/messages': messages,
   '/api/profile': profile,
   '/api/sessions': sessions,

@@ -19,10 +19,8 @@ import {
   Flame,
   GraduationCap,
   LockKeyhole,
-  MessageCircle,
   Plus,
   Paperclip,
-  Play,
   Search,
   Send,
   Shield,
@@ -36,10 +34,11 @@ import {
   Wallet as WalletIcon,
 } from 'lucide-react';
 import { useMessages } from './hooks/useMessages';
+import { LearningRoomLMS } from './components/LearningRoomLMS';
 import { authService } from './services/authService';
 import { exchangeService } from './services/exchangeService';
 import { messagingService } from './services/messagingService';
-import { learningResourceService } from './services/learningResourceService';
+import { formatFileSize } from './services/learningResourceService';
 import { notificationService } from './services/notificationService';
 import { profileService } from './services/profileService';
 import { reviewService } from './services/reviewService';
@@ -49,7 +48,7 @@ import { ActionForm, type Launch, type Notify } from './Shell';
 import { Avatar, Empty, ErrorState, Heading, Loading, Modal, Pill } from './ui';
 import { SessionRow } from './Dashboard';
 import { completion, formatDate, matches, nameOf } from './model';
-import type { ExchangeRequest, LearningResource, MatchResult, Message, Session, WorkspaceData } from './types/database';
+import type { ExchangeRequest, MatchResult, Message, Session, WorkspaceData } from './types/database';
 
 function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
@@ -308,173 +307,15 @@ export function ResourcesPage({
   refresh: () => Promise<WorkspaceData | null>;
   notify: Notify;
 }) {
-  const [params] = useSearchParams();
-  const [resources, setResources] = useState<LearningResource[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [version, setVersion] = useState(0);
-  const [search, setSearch] = useState('');
-  const [exchangeId, setExchangeId] = useState(() => params.get('exchange') ?? data.exchanges.find((exchange) => exchange.status === 'accepted')?.id ?? '');
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [uploadTitle, setUploadTitle] = useState('');
-  const [uploadDescription, setUploadDescription] = useState('');
-  const [active, setActive] = useState<{ resource: LearningResource; url: string } | null>(null);
-  const [remove, setRemove] = useState<LearningResource | null>(null);
-  const acceptedExchanges = data.exchanges.filter((exchange) => exchange.status === 'accepted');
-
-  useEffect(() => {
-    let mounted = true;
-    learningResourceService.listForUser().then((next) => {
-      if (mounted) { setResources(next); setError(''); }
-    }).catch((cause) => {
-      if (mounted) setError(cause instanceof Error ? cause.message : 'Unable to load learning files.');
-    }).finally(() => {
-      if (mounted) setLoading(false);
-    });
-    return () => { mounted = false; };
-  }, [version]);
-
-  const visible = resources.filter((resource) => {
-    const isVideo = resource.file_type.startsWith('video/');
-    const matchesMode = mode === 'all' || (mode === 'videos' ? isVideo : resource.file_type === 'application/pdf');
-    const exchange = data.exchanges.find((item) => item.id === resource.exchange_id);
-    const uploader = data.profiles.find((person) => person.id === resource.uploader_id);
-    return matchesMode && `${resource.title} ${exchange?.offered_skill_name ?? ''} ${exchange?.wanted_skill_name ?? ''} ${uploader?.full_name ?? ''}`.toLowerCase().includes(search.toLowerCase());
-  });
-
-  const openResource = async (resource: LearningResource) => {
-    try {
-      const url = await learningResourceService.createViewUrl(resource.file_path);
-      setActive({ resource, url });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to open this file.');
-    }
-  };
-
-  const downloadResource = async (resource: LearningResource) => {
-    try {
-      const url = await learningResourceService.createViewUrl(resource.file_path, true);
-      window.location.assign(url);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to download this file.');
-    }
-  };
-
-  async function uploadFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !exchangeId) return;
-    setBusy(true);
-    setProgress(0);
-    setError('');
-    try {
-      const resource = await learningResourceService.upload(exchangeId, data.viewer.id, file, setProgress, { title: uploadTitle || file.name, description: uploadDescription });
-      setVersion((current) => current + 1);
-      setUploadTitle('');
-      setUploadDescription('');
-      const exchange = data.exchanges.find((item) => item.id === exchangeId);
-      const partnerId = exchange ? (exchange.sender_id === data.viewer.id ? exchange.receiver_id : exchange.sender_id) : '';
-      if (partnerId) {
-        await notificationService.createNotification({
-          userId: partnerId,
-          type: 'session',
-          title: 'New learning material',
-          body: `${data.viewer.full_name} shared ${resource.title} in your accepted skill exchange.`,
-          link: `/resources?exchange=${exchangeId}`,
-        });
-        await refresh();
-      }
-      notify('Learning material uploaded.');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to upload this file.');
-    } finally {
-      setBusy(false);
-      e.target.value = '';
-    }
-  }
-
-  const title = mode === 'videos' ? 'Recorded Videos' : mode === 'pdfs' ? 'PDF Resources' : 'Resources';
-  const accepted = mode === 'videos' ? 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov' : mode === 'pdfs' ? 'application/pdf,.pdf' : 'video/mp4,video/webm,video/quicktime,application/pdf,image/jpeg,image/png,image/webp,.mp4,.webm,.mov,.pdf,.jpg,.jpeg,.png,.webp';
-  const renderResource = (resource: LearningResource) => {
-    const exchange = data.exchanges.find((item) => item.id === resource.exchange_id);
-    const uploader = data.profiles.find((person) => person.id === resource.uploader_id);
-    const isVideo = resource.file_type.startsWith('video/');
-    const isImage = resource.file_type.startsWith('image/');
-    return <article className="panel resource-file-row" key={resource.id}>
-      {isVideo ? <VideoThumbnail resource={resource} /> : <span className="resource-file-icon">{isImage ? <span className="resource-image-glyph">IMG</span> : <FileText size={18} />}</span>}
-      <div className="resource-file-info"><strong>{resource.title}</strong><small>{exchange ? `${exchange.offered_skill_name} ↔ ${exchange.wanted_skill_name}` : 'Accepted exchange'} · Shared by {uploader?.full_name ?? 'participant'} · {formatDate(resource.created_at)}</small><small>{resource.file_type.split('/')[1]?.toUpperCase()} · {formatFileSize(resource.file_size)}</small>{resource.description && <small>{resource.description}</small>}</div>
-      <div className="resource-file-actions"><button className="btn secondary" onClick={() => void openResource(resource)}>{isVideo ? 'Watch' : isImage ? 'Preview' : 'Preview PDF'} <ArrowRight size={14} /></button><button className="btn secondary" onClick={() => void downloadResource(resource)}><ExternalLink size={14} /> Download</button>{resource.uploader_id === data.viewer.id && <button className="icon-btn danger-icon" aria-label={`Delete ${resource.title}`} onClick={() => setRemove(resource)}><Trash2 size={15} /></button>}</div>
-    </article>;
-  };
-
-  return <>
-      <Heading title={title} description={mode === 'videos' ? 'Watch recordings shared in accepted skill exchanges.' : mode === 'pdfs' ? 'Private notes and PDFs shared with exchange partners.' : 'Private learning files shared with accepted exchange partners.'} />
-    <div className="resource-toolbar panel">
-      <div className="resource-tabs">
-        <Link className={mode === 'all' ? 'selected' : ''} to="/resources">All materials</Link>
-        <Link className={mode === 'videos' ? 'selected' : ''} to="/resources/videos">Recorded videos</Link>
-        <Link className={mode === 'pdfs' ? 'selected' : ''} to="/resources/pdfs">PDF notes</Link>
-      </div>
-      <label className="btn primary resource-upload-label">
-        <Upload size={15} /> {busy ? 'Uploading…' : 'Upload material'}
-        <input type="file" accept={accepted} disabled={busy || !acceptedExchanges.length} onChange={(event) => void uploadFile(event)} />
-      </label>
-    </div>
-    {busy && <div className="resource-progress panel" role="status"><span>Uploading material… {progress}%</span><progress max={100} value={progress} /></div>}
-    {!acceptedExchanges.length && <div className="resource-upload-hint muted">Materials are available after an exchange request is accepted.</div>}
-    <section className="panel resource-filter-bar">
-      <SearchInput value={search} onChange={setSearch} placeholder="Search titles, exchanges, or people" />
-      <select aria-label="Accepted exchange for upload" value={exchangeId} onChange={(event) => setExchangeId(event.target.value)} disabled={!acceptedExchanges.length}>
-        {acceptedExchanges.length ? acceptedExchanges.map((exchange) => <option key={exchange.id} value={exchange.id}>{exchange.offered_skill_name} ↔ {exchange.wanted_skill_name}</option>) : <option value="">No accepted exchanges</option>}
-      </select>
-    </section>
-    <section className="panel resource-metadata-form" aria-label="Material details">
-      <label>Title<input value={uploadTitle} onChange={(event) => setUploadTitle(event.target.value)} maxLength={180} placeholder="Uses the file name when blank" /></label>
-      <label>Description<input value={uploadDescription} onChange={(event) => setUploadDescription(event.target.value)} maxLength={1000} placeholder="Optional context for your exchange partner" /></label>
-    </section>
-    <p className="resource-limit-note">Supported: MP4, WebM, MOV, PDF, JPG, PNG, WEBP · Maximum 25 MB per file</p>
-    {error && <ErrorState error={error} retry={() => setVersion((current) => current + 1)} />}
-    {loading ? <Loading label="Loading shared materials…" /> : visible.length ? mode === 'all' ? <div className="resource-category-list">{([
-      { id: 'videos', title: 'Video Lessons', match: (resource: LearningResource) => resource.file_type.startsWith('video/') },
-      { id: 'documents', title: 'PDF Notes', match: (resource: LearningResource) => resource.file_type === 'application/pdf' },
-      { id: 'images', title: 'Images / Resources', match: (resource: LearningResource) => resource.file_type.startsWith('image/') },
-    ]).map((category) => {
-      const items = visible.filter(category.match);
-      return <section className="resource-category-block" key={category.id}><div className="resource-category-heading"><h2>{category.title}</h2><span>{items.length}</span></div>{items.length ? <div className="resource-file-list">{items.map(renderResource)}</div> : <p className="resource-category-empty">No {category.title.toLowerCase()} shared in this exchange yet.</p>}</section>;
-    })}</div> : <div className="resource-file-list">{visible.map(renderResource)}</div> : <Empty title={search ? 'No matching materials' : mode === 'videos' ? 'No recordings shared yet' : mode === 'pdfs' ? 'No PDF notes shared yet' : 'No uploaded materials yet'} detail="Choose an accepted exchange and upload a supported file up to 25 MB." />}
-    {active && <Modal title={active.resource.title} close={() => setActive(null)}><div className="resource-preview-meta">{active.resource.file_type.split('/')[1]?.toUpperCase()} · {formatFileSize(active.resource.file_size)} · Secure link expires in one hour</div>{active.resource.file_type.startsWith('video/') ? <video className="resource-video-player" controls playsInline src={active.url} /> : active.resource.file_type.startsWith('image/') ? <img className="resource-image-preview" src={active.url} alt={active.resource.title} /> : <iframe className="resource-pdf-preview" src={active.url} title={`Preview ${active.resource.title}`} />}
-      <div className="button-row resource-preview-actions"><a className="btn primary" href={active.url} target="_blank" rel="noreferrer" download={active.resource.title}><ExternalLink size={15} /> Open / download</a></div>
-    </Modal>}
-    {remove && <Modal title="Remove this material?" close={() => setRemove(null)}><p className="muted">This permanently removes the file from this accepted exchange.</p><div className="button-row resource-preview-actions"><button className="btn secondary" onClick={() => setRemove(null)}>Cancel</button><button className="btn primary" onClick={async () => { try { await learningResourceService.remove(remove); setRemove(null); setActive(null); setVersion((current) => current + 1); notify('Material removed.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to remove this file.'); } }}>Remove material</button></div></Modal>}
-  </>;
-}
-
-function formatFileSize(bytes: number) {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function VideoThumbnail({ resource }: { resource: LearningResource }) {
-  const [url, setUrl] = useState('');
-  const [duration, setDuration] = useState('');
-  useEffect(() => {
-    let active = true;
-    learningResourceService.createViewUrl(resource.file_path).then((next) => { if (active) setUrl(next); }).catch(() => undefined);
-    return () => { active = false; };
-  }, [resource.file_path]);
-  return <span className="video-thumbnail" aria-label={duration ? `Video, ${duration}` : 'Video preview'}>
-    {url ? <video src={url} muted playsInline preload="metadata" onLoadedMetadata={(event) => {
-      const video = event.currentTarget;
-      if (Number.isFinite(video.duration)) {
-        const minutes = Math.floor(video.duration / 60);
-        const seconds = Math.floor(video.duration % 60).toString().padStart(2, '0');
-        setDuration(`${minutes}:${seconds}`);
-        if (video.duration > 0.1) video.currentTime = Math.min(0.2, video.duration / 2);
-      }
-    }} /> : <Video size={19} />}
-    <span className="video-thumbnail-play"><Play size={11} fill="currentColor" /></span>
-    {duration && <small>{duration}</small>}
-  </span>;
+  const initialTab = mode === 'videos' ? 'classes' : mode === 'pdfs' ? 'pdfs' : 'classes';
+  return (
+    <LearningRoomLMS
+      data={data}
+      refresh={refresh}
+      notify={notify}
+      initialTab={initialTab}
+    />
+  );
 }
 
 export function NotificationsPage({ data, refresh, notify }: { data: WorkspaceData; refresh: () => Promise<WorkspaceData | null>; notify: Notify }) {
@@ -1370,70 +1211,50 @@ export function Learning({
 
 export function LearningRoomPage({ data, refresh, notify, launch }: { data: WorkspaceData; refresh: () => Promise<WorkspaceData | null>; notify: Notify; launch: Launch }) {
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState('Overview');
-  const [resources, setResources] = useState<LearningResource[]>([]);
-  const [resourceError, setResourceError] = useState('');
-  const selected = data.sessions.find((session) => session.id === params.get('session')) || data.sessions[0];
-  const partnerId = selected ? (selected.host_id === data.viewer.id ? selected.partner_id : selected.host_id) : '';
-  const partner = data.profiles.find((person) => person.id === partnerId);
-  const selectedExchangeId = params.get('exchange') || selected?.exchange_request_id || '';
-  const sessionResources = selectedExchangeId ? resources.filter((resource) => resource.exchange_id === selectedExchangeId) : [];
-  const recording = sessionResources.find((resource) => resource.file_type.startsWith('video/'));
-  const progress = !selected ? 0 : selected.status === 'completed' ? 100 : selected.status === 'host_completed' || selected.status === 'partner_completed' ? 50 : 0;
+  const selectedSession = data.sessions.find((session) => session.id === params.get('session')) || data.sessions[0];
 
-  useEffect(() => {
-    let active = true;
-    learningResourceService.listForUser().then((rows) => { if (active) { setResources(rows); setResourceError(''); } })
-      .catch((cause) => { if (active) setResourceError(cause instanceof Error ? cause.message : 'Unable to load shared materials.'); });
-    return () => { active = false; };
-  }, []);
+  const sessionsContent = selectedSession ? (
+    <div className="page-columns room-columns">
+      <section className="panel content-card">
+        <h2>Your sessions</h2>
+        {data.sessions.map((s) => (
+          <button
+            key={s.id}
+            className={'room-row ' + (selectedSession.id === s.id ? 'selected' : '')}
+            onClick={() => setParams({ ...Object.fromEntries(params.entries()), session: s.id, tab: 'sessions' })}
+          >
+            <CalendarDays size={18} />
+            <span>
+              <strong>{s.title}</strong>
+              <small>
+                {formatDate(s.starts_at)} · {s.status.replace('_', ' ')}
+              </small>
+            </span>
+            <ChevronRight size={16} />
+          </button>
+        ))}
+      </section>
+      <SessionDetail key={selectedSession.id} session={selectedSession} data={data} refresh={refresh} notify={notify} />
+    </div>
+  ) : (
+    <section className="panel">
+      <Empty
+        title="No live sessions scheduled yet"
+        detail="You can continue learning using recorded classes, playlists, PDF notes, and images in this room."
+        action={<button className="btn primary" onClick={() => launch('session')}>Schedule a session</button>}
+      />
+    </section>
+  );
 
-  return <>
-    <Heading title="Learning Room" description="Your session space for learning, notes, resources, and partner discussions." action={<Add onClick={() => launch('session')}>Schedule session</Add>} />
-    {!selected ? <Empty title="Your learning room is ready" detail="Schedule a session with a learning partner to start sharing notes and materials." action={<button className="btn primary" onClick={() => launch('session')}>Schedule a session</button>} /> : <div className="learning-room-layout">
-      <div className="learning-room-main">
-        <section className="panel learning-player-panel">{recording ? <PrivateVideoPlayer resource={recording} /> : <div className="learning-player-empty"><span className="learning-player-icon"><Video size={22} /></span><strong>No recording shared for this session</strong><small>A participant can upload a recording in Resources.</small>{selected.meeting_room_id && <Link className="btn secondary" to={`/meeting/${selected.id}`}><Video size={14} /> Open live meeting</Link>}</div>}</section>
-        <div className="learning-session-heading"><div><span className="eyebrow">{selected.skill_name || 'Learning session'}</span><h2>{selected.title}</h2><p>{formatDate(selected.starts_at, { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · {selected.duration_minutes} minutes</p></div><Pill tone={selected.status === 'completed' ? 'mint' : 'neutral'}>{selected.status.replace('_', ' ')}</Pill></div>
-        <Tabs values={['Overview', 'Resources', 'Discussions']} value={tab} set={setTab} />
-        {tab === 'Overview' && <section className="panel content-card learning-overview-panel"><div className="learning-progress-header"><h3>Session progress</h3><span>{progress}%</span></div><div className="learning-progress-track"><i style={{ width: `${progress}%` }} /></div><div className="learning-focus-grid"><div><h3>Session focus</h3><p>{selected.skill_name || selected.title}</p><small>Work through this topic with your learning partner.</small></div><div className="learning-instructor"><Avatar person={partner} size={38} /><span><small>Session partner</small><strong>{partner?.full_name ?? 'SkillSwap member'}</strong></span><Link className="text-btn" to={`/messages?partner=${encodeURIComponent(partnerId)}`}>Message</Link></div></div><SessionDetail key={selected.id} session={selected} data={data} refresh={refresh} notify={notify} /></section>}
-        {tab === 'Resources' && <section className="panel content-card learning-resource-panel"><div className="panel-top"><div><h3>Learning materials</h3><p>Private files shared by accepted exchange participants.</p></div>{selectedExchangeId && <Link className="btn secondary" to={`/resources?exchange=${selectedExchangeId}`}><Upload size={14} /> Manage materials</Link>}</div>{resourceError && <ErrorState error={resourceError} />}{sessionResources.length ? <div className="learning-material-list">{sessionResources.map((resource) => <LearningMaterialRow key={resource.id} resource={resource} data={data} />)}</div> : <Empty title="No files shared yet" detail="Upload a video lesson, PDF notes, or an image resource for this exchange." action={selectedExchangeId ? <Link className="btn secondary" to={`/resources?exchange=${selectedExchangeId}`}>Upload a file</Link> : undefined} />}{selected.resources && <div className="session-links-block"><h3>Session notes and links</h3><p className="resource-text"><LinkedText text={selected.resources} /></p></div>}</section>}
-        {tab === 'Discussions' && <section className="panel content-card learning-discussion-panel"><span className="settings-section-icon"><MessageCircle size={18} /></span><h3>Discuss this session</h3><p>Continue the conversation with {partner?.full_name ?? 'your session partner'} in your private SkillSwap messages.</p><Link className="btn primary" to={`/messages?partner=${encodeURIComponent(partnerId)}`}><MessageCircle size={15} /> Open conversation</Link></section>}
-      </div>
-      <aside className="learning-room-aside"><section className="panel content-card"><div className="panel-top"><div><h2>Session content</h2><p>{data.sessions.length} sessions</p></div><Link className="icon-btn" to="/schedule" aria-label="View meetings"><CalendarDays size={16} /></Link></div><div className="learning-session-list">{data.sessions.map((session) => <button className={'learning-session-item ' + (selected.id === session.id ? 'selected' : '')} key={session.id} onClick={() => { setParams({ session: session.id }); setTab('Overview'); }}><span className="session-item-icon"><BookOpen size={15} /></span><span><strong>{session.title}</strong><small>{formatDate(session.starts_at, { month: 'short', day: 'numeric' })} · {session.duration_minutes} min</small></span><Pill tone={session.status === 'completed' ? 'mint' : 'neutral'}>{session.status === 'completed' ? 'Done' : session.status === 'scheduled' ? 'Open' : 'Review'}</Pill></button>)}</div></section><section className="panel content-card learning-progress-card"><div className="panel-top"><h2>Progress</h2><Pill tone="neutral">{progress}%</Pill></div><div className="learning-progress-track"><i style={{ width: `${progress}%` }} /></div><p>Progress follows participant completion confirmations.</p></section></aside>
-    </div>}
-  </>;
-}
-
-function PrivateVideoPlayer({ resource }: { resource: LearningResource }) {
-  const [url, setUrl] = useState('');
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    learningResourceService.createViewUrl(resource.file_path).then((next) => { if (active) setUrl(next); })
-      .catch(() => { if (active) setError('Recording could not be opened.'); });
-    return () => { active = false; };
-  }, [resource.file_path]);
-  if (error) return <div className="learning-player-empty"><ErrorState error={error} /></div>;
-  if (!url) return <div className="learning-player-empty"><Loading label="Loading recording…" /></div>;
-  return <video className="learning-video" controls playsInline src={url}>{resource.title}</video>;
-}
-
-function LearningMaterialRow({ resource, data }: { resource: LearningResource; data: WorkspaceData }) {
-  const [url, setUrl] = useState('');
-  const [downloadUrl, setDownloadUrl] = useState('');
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      learningResourceService.createViewUrl(resource.file_path),
-      learningResourceService.createViewUrl(resource.file_path, true),
-    ]).then(([view, download]) => { if (active) { setUrl(view); setDownloadUrl(download); } })
-      .catch(() => { if (active) setError('File unavailable'); });
-    return () => { active = false; };
-  }, [resource.file_path]);
-  const uploader = data.profiles.find((person) => person.id === resource.uploader_id);
-  const typeLabel = resource.file_type.startsWith('video/') ? 'Video lesson' : resource.file_type === 'application/pdf' ? 'PDF notes' : 'Image / resource';
-  return <article className="learning-material-row"><span className="resource-file-icon">{resource.file_type.startsWith('video/') ? <Video size={16} /> : <FileText size={16} />}</span><span><strong>{resource.title}</strong><small>{resource.description ? `${resource.description} · ` : ''}{typeLabel} · {formatFileSize(resource.file_size)} · {uploader?.full_name ?? 'Exchange member'} · {formatDate(resource.created_at)}</small></span>{error ? <small>{error}</small> : url ? <div className="resource-file-actions"><a className="btn secondary" href={url} target="_blank" rel="noreferrer">Open</a><a className="btn secondary" href={downloadUrl}>Download</a></div> : <small>Loading…</small>}</article>;
+  return (
+    <LearningRoomLMS
+      data={data}
+      refresh={refresh}
+      notify={notify}
+      headerAction={<button className="btn secondary" onClick={() => launch('session')}><CalendarDays size={14} /> Schedule</button>}
+      sessionsContent={sessionsContent}
+    />
+  );
 }
 
 export function WalletPage({ data }: { data: WorkspaceData }) {

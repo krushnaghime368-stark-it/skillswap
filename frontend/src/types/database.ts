@@ -123,16 +123,42 @@ export interface Session {
   updated_at: string;
 }
 
+export interface LearningPlaylist {
+  id: string;
+  exchange_id: string;
+  created_by: string;
+  title: string;
+  description: string;
+  sort_order: number;
+  created_at: string;
+  updated_at?: string;
+}
+
 export interface LearningResource {
   id: string;
   exchange_id: string;
   uploader_id: string;
+  playlist_id?: string | null;
+  sort_order?: number;
+  duration_seconds?: number | null;
+  original_filename?: string;
   title: string;
   description: string;
   file_path: string;
   file_type: 'application/pdf' | 'video/mp4' | 'video/webm' | 'video/quicktime' | 'image/jpeg' | 'image/png' | 'image/webp';
   file_size: number;
   created_at: string;
+  updated_at?: string;
+}
+
+export interface LessonProgress {
+  id: string;
+  resource_id: string;
+  exchange_id: string;
+  user_id: string;
+  completed: boolean;
+  completed_at: string;
+  updated_at?: string;
 }
 
 export interface Review {
