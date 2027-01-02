@@ -154,10 +154,80 @@ function authDevApi(env: Record<string, string>): Plugin {
   };
 }
 
+function dailyMeetingDevApi(env: Record<string, string>): Plugin {
+  return {
+    name: 'skillswap-daily-meeting-dev-api',
+    configureServer(server) {
+      server.middlewares.use('/api/daily-meeting-token', (req: IncomingMessage, res: ServerResponse) => {
+        if (req.method === 'OPTIONS') {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+
+        const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+        const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.VITE_SUPABASE_URL;
+        if (!serviceKey || !supabaseUrl || !env.DAILY_API_KEY || !env.DAILY_DOMAIN) {
+          json(res, 503, { error: 'Daily meeting access is not configured for local development.' });
+          return;
+        }
+
+        process.env.SUPABASE_URL = supabaseUrl;
+        process.env.SUPABASE_SERVICE_ROLE_KEY = serviceKey;
+        process.env.DAILY_API_KEY = env.DAILY_API_KEY;
+        process.env.DAILY_DOMAIN = env.DAILY_DOMAIN;
+
+        void (async () => {
+          let body: unknown;
+          if (req.method === 'POST') {
+            let raw = '';
+            for await (const chunk of req) {
+              raw += chunk.toString();
+              if (raw.length > 4_000) throw failure(413, 'That meeting request is too large.');
+            }
+            try {
+              body = JSON.parse(raw);
+            } catch {
+              throw failure(400, 'That meeting request is not valid JSON.');
+            }
+          }
+          (req as IncomingMessage & { body?: unknown }).body = body;
+
+          const adaptedResponse = {
+            setHeader: res.setHeader.bind(res),
+            status(status: number) {
+              res.statusCode = status;
+              return this;
+            },
+            json(payload: unknown) {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify(payload));
+              return this;
+            },
+            end() {
+              res.end();
+              return this;
+            },
+          };
+
+          // @ts-expect-error The API handler uses the Express response adapter above.
+          const handler = (await import('../backend/api/daily-meeting-token.js')).default;
+          await handler(req, adaptedResponse);
+        })().catch((cause: unknown) => {
+          const err: Error & { status?: number } = cause instanceof Error
+            ? cause as Error & { status?: number }
+            : new Error('The Daily meeting could not be prepared.');
+          json(res, err.status || 500, { error: err.status ? err.message : 'The Daily meeting could not be prepared.' });
+        });
+      });
+    },
+  };
+}
+
 export default defineConfig(async ({ mode }) => {
   const projectRoot = fileURLToPath(new URL('..', import.meta.url));
   const env = loadEnv(mode, projectRoot, '');
-  const plugins = [react(), tailwindcss(), chatbotDevApi(env), authDevApi(env)];
+  const plugins = [react(), tailwindcss(), chatbotDevApi(env), authDevApi(env), dailyMeetingDevApi(env)];
   try {
     // @ts-expect-error Optional dev-only source tagging plugin
     const m = await import('./.vite-source-tags.js');

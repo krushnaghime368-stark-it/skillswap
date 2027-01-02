@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import admin from '../api/admin.js';
 import assistant from '../api/assistant.js';
 import community from '../api/community.js';
+import dailyMeetingToken from '../api/daily-meeting-token.js';
 import exchanges from '../api/exchanges.js';
 import messages from '../api/messages.js';
 import profile from '../api/profile.js';
@@ -17,6 +18,7 @@ const apiHandlers = {
   '/api/admin': admin,
   '/api/assistant': assistant,
   '/api/community': community,
+  '/api/daily-meeting-token': dailyMeetingToken,
   '/api/exchanges': exchanges,
   '/api/messages': messages,
   '/api/profile': profile,

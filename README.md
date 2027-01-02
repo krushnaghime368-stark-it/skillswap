@@ -23,20 +23,23 @@ Vercel when it is a subdirectory of the connected repository.
 
 - Render Web Service build command: `npm install`
 - Render Web Service start command: `npm start`
+- Use Node.js 22.14.0 or newer (required by the Daily JavaScript SDK).
 - Set `FRONTEND_URL` to the exact Vercel frontend origin when deployed (no
   path or wildcard). `http://localhost:5173` is always allowed for local
   development. The legacy `FRONTEND_ORIGIN` variable is also accepted, with
   comma-separated origins supported. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
-  `SUPABASE_SERVICE_ROLE_KEY`, and `GROQ_API_KEY` in Render's environment.
-  `GROQ_MODEL` is optional; `PORT` is assigned by Render.
+  `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `DAILY_API_KEY`, and
+  `DAILY_DOMAIN=skill-swap99.daily.co` in Render's environment. `GROQ_MODEL`
+  is optional; `PORT` is assigned by Render.
 - In Vercel, set `VITE_API_URL` to the Render service origin without a
   trailing slash, plus `VITE_SUPABASE_URL` and either
-  `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY`. Set
-  `VITE_JAAS_APP_ID` to the App ID from your JaaS account to enable embedded
-  video meetings. The App ID is public; never put a JaaS private key in a
-  `VITE_` variable.
+  `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY`.
 - Never set service-role or Groq secrets as Vercel `VITE_` variables. The
   frontend build only exposes `VITE_` variables.
+
+Daily calls use the backend-only `DAILY_API_KEY` to create private rooms and
+short-lived participant tokens. The frontend sends only a session ID and the
+authenticated Supabase access token; it never receives the Daily API key.
 
 The Express server adapts the existing `backend/api/` handlers. It does not
 register `db-wake.js` as an HTTP endpoint. The deployed handler queries and
